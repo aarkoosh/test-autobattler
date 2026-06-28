@@ -1,1 +1,1356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Siege of Cairo — Autobattler</title>
+<!--
+  Serve this file with any HTTP server for Three.js importmap to work:
+  VS Code → right-click → Open with Live Server
+  Python: python -m http.server
+  Node:   npx serve
+-->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.185.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.185.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; background: #000; }
+#game-container { width: 100%; height: 100%; position: relative; }
+#game-container canvas { display: block; }
+#ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+#ui > * { pointer-events: auto; user-select: none; }
 
+/* ── TOP BAR ── */
+#top-bar {
+  position: absolute; top: 0; left: 0; right: 0; height: 46px;
+  display: flex; align-items: center; justify-content: space-between;
+  background: linear-gradient(180deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.35) 100%);
+  padding: 0 18px; color: #fff; font-size: 13px;
+  z-index: 10;
+}
+.team-panel { display: flex; align-items: center; gap: 8px; }
+.team-name { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; }
+.tickets { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.nato-color { color: #5B9BD5; }
+.warsaw-color { color: #E74C3C; }
+#top-center { display: flex; align-items: center; gap: 14px; }
+#cp-display { font-size: 17px; font-weight: 700; color: #FFD700; text-shadow: 0 0 8px rgba(255,215,0,0.25); }
+#timer-display { font-size: 13px; color: #999; }
+
+/* ── OBJECTIVE PANEL ── */
+#obj-panel {
+  position: absolute; top: 56px; left: 10px;
+  background: rgba(0,0,0,0.7); border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 6px; padding: 6px 10px; color: #ccc; font-size: 12px;
+  min-width: 88px; z-index: 10;
+}
+#obj-panel .title { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: #777; margin-bottom: 4px; }
+.obj-row { display: flex; align-items: center; justify-content: space-between; padding: 2px 0; gap: 8px; }
+.obj-label { font-weight: 700; width: 16px; }
+.obj-owner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #555; flex-shrink: 0; }
+.obj-owner.nato { background: #5B9BD5; border-color: #5B9BD5; }
+.obj-owner.warsaw { background: #E74C3C; border-color: #E74C3C; }
+
+/* ── STATUS TEXT ── */
+#status-bar {
+  position: absolute; top: 50px; left: 50%; transform: translateX(-50%);
+  color: #fff; font-size: 13px; background: rgba(0,0,0,0.6);
+  padding: 4px 14px; border-radius: 4px; pointer-events: none; text-align: center;
+  z-index: 10; opacity: 0; transition: opacity 0.25s;
+}
+#status-bar.visible { opacity: 1; }
+
+/* ── BOTTOM BAR ── */
+#bottom-bar {
+  position: absolute; bottom: 0; left: 0; right: 0; height: 64px;
+  background: linear-gradient(0deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.35) 100%);
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 0 12px; z-index: 10;
+}
+.deploy-btn {
+  background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
+  color: #ddd; padding: 6px 14px; border-radius: 5px;
+  cursor: pointer; font-size: 12px; transition: all 0.15s;
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  min-width: 80px; position: relative;
+}
+.deploy-btn:hover:not(.locked) { background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.3); }
+.deploy-btn.active { background: rgba(91,155,213,0.25); border-color: #5B9BD5; }
+.deploy-btn .cost { font-size: 10px; color: #FFD700; }
+.deploy-btn.locked { opacity: 0.35; cursor: not-allowed; }
+.deploy-btn .spawn-progress {
+  position: absolute; bottom: 0; left: 0; height: 2px;
+  background: #5B9BD5; border-radius: 0 0 5px 5px; width: 0%;
+  transition: width 0.1s linear;
+}
+
+/* ── MINIMAP ── */
+#minimap-wrap {
+  position: absolute; bottom: 72px; right: 10px;
+  border: 2px solid rgba(255,255,255,0.15); border-radius: 4px;
+  overflow: hidden; box-shadow: 0 0 16px rgba(0,0,0,0.5);
+  z-index: 10;
+}
+#minimap { display: block; cursor: crosshair; }
+
+/* ── GAME OVER ── */
+#game-over {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  display: none; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.75); color: #fff; z-index: 100;
+}
+#game-over.show { display: flex; }
+#game-over h1 { font-size: 44px; margin-bottom: 8px; letter-spacing: 2px; }
+#game-over p { font-size: 16px; color: #aaa; margin-bottom: 20px; }
+#game-over button {
+  padding: 10px 28px; font-size: 16px;
+  background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25);
+  color: #fff; border-radius: 6px; cursor: pointer;
+}
+#game-over button:hover { background: rgba(255,255,255,0.22); }
+
+/* ── SPAWN PINGS ── */
+.spawn-ring {
+  position: absolute; border: 2px solid #5B9BD5; border-radius: 50%;
+  pointer-events: none; z-index: 5;
+  animation: pulse-ring 1s ease-out infinite;
+}
+@keyframes pulse-ring { 0% { transform: scale(0.8); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
+</style>
+</head>
+<body>
+<div id="game-container">
+<div id="ui">
+
+  <!-- TOP BAR -->
+  <div id="top-bar">
+    <div class="team-panel">
+      <span class="team-name nato-color">NATO</span>
+      <span class="tickets nato-color" id="tickets-nato">1000</span>
+    </div>
+    <div id="top-center">
+      <span id="cp-display">CP: 100</span>
+      <span id="timer-display">00:00</span>
+    </div>
+    <div class="team-panel">
+      <span class="tickets warsaw-color" id="tickets-warsaw">1000</span>
+      <span class="team-name warsaw-color">WP</span>
+    </div>
+  </div>
+
+  <!-- OBJECTIVE PANEL -->
+  <div id="obj-panel">
+    <div class="title">Objectives</div>
+    <div class="obj-row"><span class="obj-label">A</span><div class="obj-owner neutral" data-obj="0"></div></div>
+    <div class="obj-row"><span class="obj-label">B</span><div class="obj-owner neutral" data-obj="1"></div></div>
+    <div class="obj-row"><span class="obj-label">C</span><div class="obj-owner neutral" data-obj="2"></div></div>
+    <div class="obj-row"><span class="obj-label">D</span><div class="obj-owner neutral" data-obj="3"></div></div>
+    <div class="obj-row"><span class="obj-label">E</span><div class="obj-owner neutral" data-obj="4"></div></div>
+  </div>
+
+  <!-- STATUS BAR -->
+  <div id="status-bar"></div>
+
+  <!-- MINIMAP -->
+  <div id="minimap-wrap">
+    <canvas id="minimap" width="160" height="160"></canvas>
+  </div>
+
+  <!-- BOTTOM BAR -->
+  <div id="bottom-bar">
+    <button class="deploy-btn" data-unit="rifleman"><span>Rifleman</span><span class="cost">30 CP</span><div class="spawn-progress"></div></button>
+    <button class="deploy-btn" data-unit="medic"><span>Medic</span><span class="cost">50 CP</span><div class="spawn-progress"></div></button>
+    <button class="deploy-btn" data-unit="rpg"><span>RPG</span><span class="cost">70 CP</span><div class="spawn-progress"></div></button>
+    <button class="deploy-btn" data-unit="tank"><span>Tank</span><span class="cost">150 CP</span><div class="spawn-progress"></div></button>
+  </div>
+
+  <!-- GAME OVER -->
+  <div id="game-over">
+    <h1 id="winner-text">VICTORY</h1>
+    <p id="winner-desc">NATO forces have secured the city</p>
+    <button id="restart-btn">New Game</button>
+  </div>
+
+</div><!-- /ui -->
+</div><!-- /game-container -->
+
+<script type="module">
+import * as THREE from 'three';
+
+// ═══════════════════════════════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════════════════════════════
+const CFG = {
+  MAP: 200, ROAD_W: 5, CP_BASE: 2, CP_OBJ: 1, START_CP: 100,
+  TICKETS: 1000, DRAIN: 3, CAPTURE: 12, CAP_RANGE: 16,
+  SPAWN_DELAY: 5, SPAWN_RANGE: 22, AI_INT: 3,
+  UNITS: {
+    rifleman: { hp:100, dmg:15, range:22, spd:14, rate:1, cost:30, val:3, label:'Rifleman' },
+    medic:    { hp:80,  dmg:5,  range:15, spd:16, rate:1, cost:50, val:5, label:'Medic', heal:6 },
+    rpg:      { hp:120, dmg:40, range:26, spd:11, rate:.8, cost:70, val:7, label:'RPG Soldier' },
+    tank:     { hp:350, dmg:65, range:36, spd:9,  rate:.5, cost:150,val:15,label:'Tank' },
+  },
+  TEAMS: { nato: { color: 0x5B9BD5, name:'NATO' }, warsaw: { color: 0xE74C3C, name:'Warsaw Pact' } },
+};
+
+// ═══════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════
+const S = {
+  scene: null, cam: null, rdr: null, clock: null,
+  units: [], projs: [], hqs: {}, objectives: [],
+  roadNodes: [], roadEdges: [], adj: {},
+  buildings: [], trees: [],
+  econ: { cp: CFG.START_CP, lastCp: 0, tickets: { nato: CFG.TICKETS, warsaw: CFG.TICKETS } },
+  camCtrl: { x: -40, z: -40, zoom: 70, dragging: false, dragPrev: { x: 0, y: 0 } },
+  ui: { placing: null, queue: [], ghost: null, statusText: '', statusTimer: 0 },
+  time: 0, lastAI: 0, gameOver: false, paused: false,
+  mouse: { sx: 0, sy: 0, wx: 0, wz: 0 },
+  pings: [],
+};
+
+// ═══════════════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════════════
+function dist(x1,z1,x2,z2) { return Math.hypot(x2-x1,z2-z1); }
+function lerp(a,b,t) { return a+(b-a)*t; }
+function rand(a,b) { return a+Math.random()*(b-a); }
+function randI(a,b) { return Math.floor(rand(a,b+1)); }
+function clamp(v,mn,mx) { return Math.max(mn,Math.min(mx,v)); }
+
+// ═══════════════════════════════════════════════════════════
+// THREE.JS SETUP
+// ═══════════════════════════════════════════════════════════
+function initThree() {
+  const c = document.getElementById('game-container');
+  S.scene = new THREE.Scene();
+  S.scene.background = new THREE.Color(0x3a3a3a);
+  S.scene.fog = new THREE.Fog(0x3a3a3a, 200, 300);
+
+  const as = innerWidth/innerHeight;
+  S.cam = new THREE.OrthographicCamera(-S.camCtrl.zoom*as, S.camCtrl.zoom*as, S.camCtrl.zoom, -S.camCtrl.zoom, 0.1, 500);
+  S.cam.position.set(S.camCtrl.x, 200, S.camCtrl.z);
+  S.cam.lookAt(S.camCtrl.x, 0, S.camCtrl.z);
+  S.cam.up.set(0, 0, 1);
+
+  S.rdr = new THREE.WebGLRenderer({ antialias: true });
+  S.rdr.setSize(innerWidth, innerHeight);
+  S.rdr.setPixelRatio(Math.min(devicePixelRatio, 2));
+  S.rdr.shadowMap.enabled = true;
+  S.rdr.shadowMap.type = THREE.PCFSoftShadowMap;
+  c.prepend(S.rdr.domElement);
+
+  const al = new THREE.AmbientLight(0xffeedd, 0.55);
+  S.scene.add(al);
+  const dl = new THREE.DirectionalLight(0xffffff, 0.7);
+  dl.position.set(60, 100, 40);
+  dl.castShadow = true;
+  dl.shadow.mapSize.width = 2048;
+  dl.shadow.mapSize.height = 2048;
+  dl.shadow.camera.near = 1;
+  dl.shadow.camera.far = 300;
+  dl.shadow.camera.left = -120;
+  dl.shadow.camera.right = 120;
+  dl.shadow.camera.top = 120;
+  dl.shadow.camera.bottom = -120;
+  dl.shadow.bias = -0.001;
+  S.scene.add(dl);
+  const dl2 = new THREE.DirectionalLight(0x8888ff, 0.2);
+  dl2.position.set(-40, 60, -50);
+  S.scene.add(dl2);
+
+  S.clock = new THREE.Clock();
+  addEventListener('resize', onResize);
+}
+
+function onResize() {
+  const as = innerWidth/innerHeight;
+  S.cam.left = -S.camCtrl.zoom*as;
+  S.cam.right = S.camCtrl.zoom*as;
+  S.cam.top = S.camCtrl.zoom;
+  S.cam.bottom = -S.camCtrl.zoom;
+  S.cam.updateProjectionMatrix();
+  S.rdr.setSize(innerWidth, innerHeight);
+}
+
+// ═══════════════════════════════════════════════════════════
+// MAP GENERATION
+// ═══════════════════════════════════════════════════════════
+function genMap() {
+  const H = CFG.MAP/2;
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(CFG.MAP+40, CFG.MAP+40),
+    new THREE.MeshLambertMaterial({ color: 0x8a9a7a })
+  );
+  ground.rotation.x = -Math.PI/2;
+  ground.position.y = -0.1;
+  ground.receiveShadow = true;
+  S.scene.add(ground);
+
+  // HQ positions
+  S.hqs.nato = { x: -75, z: -75, team:'nato' };
+  S.hqs.warsaw = { x: 75, z: 75, team:'warsaw' };
+
+  // 5 objectives along the grid
+  const objPos = [
+    { x: -55, z: -45, label:'A' }, { x: -25, z: -20, label:'B' },
+    { x: 0, z: 0, label:'C' },     { x: 25, z: 20, label:'D' },
+    { x: 55, z: 45, label:'E' }
+  ];
+
+  // Build 5x5 grid road graph
+  const LANES = [-45, -20, 0, 20, 45];
+  const CROSS = [-55, -25, 0, 25, 55];
+  const pts = [];
+  const edges = [];
+
+  for (const z of LANES) {
+    for (const x of CROSS) {
+      pts.push({ x, z });
+    }
+  }
+
+  // Connect along lanes (horizontal)
+  for (let li = 0; li < LANES.length; li++) {
+    for (let ci = 0; ci < CROSS.length - 1; ci++) {
+      edges.push({ f: li * CROSS.length + ci, t: li * CROSS.length + ci + 1 });
+    }
+  }
+
+  // Connect along cross-streets (vertical)
+  for (let ci = 0; ci < CROSS.length; ci++) {
+    for (let li = 0; li < LANES.length - 1; li++) {
+      edges.push({ f: li * CROSS.length + ci, t: (li + 1) * CROSS.length + ci });
+    }
+  }
+
+  // HQ connections — straight roads from HQs to nearest grid corners
+  const natoJct = pts.length;
+  pts.push({ x: -60, z: -60 });
+  const natoHqNode = pts.length;
+  pts.push({ x: S.hqs.nato.x, z: S.hqs.nato.z });
+  edges.push({ f: natoJct, t: natoHqNode }); // junction → NATO HQ
+  edges.push({ f: natoJct, t: 0 }); // junction → grid node 0 (-55,-45)
+
+  const warsawJct = pts.length;
+  pts.push({ x: 60, z: 60 });
+  const warsawHqNode = pts.length;
+  pts.push({ x: S.hqs.warsaw.x, z: S.hqs.warsaw.z });
+  edges.push({ f: warsawJct, t: warsawHqNode }); // junction → Warsaw HQ
+  edges.push({ f: warsawJct, t: 24 }); // junction → grid node 24 (55,45)
+
+  S.roadNodes = pts;
+  S.roadEdges = edges;
+  S.adj = {};
+  for (let i = 0; i < pts.length; i++) S.adj[i] = [];
+  for (const e of edges) { S.adj[e.f].push(e.t); S.adj[e.t].push(e.f); }
+
+  // Render roads — main arteries wider than side streets
+  const mainMat = new THREE.MeshLambertMaterial({ color: 0x3a3a3a });
+  const sideMat = new THREE.MeshLambertMaterial({ color: 0x444444 });
+  for (const e of edges) {
+    const p1 = pts[e.f], p2 = pts[e.t];
+    const dx = p2.x - p1.x, dz = p2.z - p1.z;
+    const segLen = Math.hypot(dx, dz);
+    const angle = Math.atan2(dx, dz);
+    // Center Ave (z=0) and Main Street (x=0) are wider
+    const onCenterAve = p1.z === 0 && p2.z === 0;
+    const onMainStreet = p1.x === 0 && p2.x === 0;
+    const width = (onCenterAve || onMainStreet) ? 7 : 5;
+    const road = new THREE.Mesh(
+      new THREE.BoxGeometry(segLen, 0.05, width),
+      onCenterAve || onMainStreet ? mainMat : sideMat
+    );
+    road.position.set((p1.x + p2.x) / 2, 0.025, (p1.z + p2.z) / 2);
+    road.rotation.y = angle;
+    S.scene.add(road);
+  }
+
+  // Place buildings using rejection sampling
+  const bMat1 = new THREE.MeshLambertMaterial({ color: 0x9a8c7a });
+  const bMat2 = new THREE.MeshLambertMaterial({ color: 0x8a7c6a });
+  const bMat3 = new THREE.MeshLambertMaterial({ color: 0xa89888 });
+  const bMat4 = new THREE.MeshLambertMaterial({ color: 0x7a8a7a });
+  const bMats = [bMat1, bMat2, bMat3, bMat4];
+
+  // Pre-compute road proximity
+  function nearRoad(x,z) {
+    for (const e of edges) {
+      const p1 = pts[e.f], p2 = pts[e.t];
+      for (let t = 0; t <= 1; t += 0.05) {
+        const rx = lerp(p1.x, p2.x, t);
+        const rz = lerp(p1.z, p2.z, t);
+        if (dist(x,z,rx,rz) < CFG.ROAD_W+4) return true;
+      }
+    }
+    return false;
+  }
+
+  const bPositions = [];
+  for (let ox = -H+8; ox < H-8; ox += 7) {
+    for (let oz = -H+8; oz < H-8; oz += 7) {
+      const x = ox + rand(-2,2), z = oz + rand(-2,2);
+      // Skip near HQs
+      if (dist(x,z,S.hqs.nato.x,S.hqs.nato.z) < 28) continue;
+      if (dist(x,z,S.hqs.warsaw.x,S.hqs.warsaw.z) < 28) continue;
+      // Skip near objectives
+      let skip = false;
+      for (const o of objPos) { if (dist(x,z,o.x,o.z) < 22) { skip=true; break; } }
+      if (skip) continue;
+      if (nearRoad(x,z)) continue;
+      // Check overlap with existing buildings
+      let overlap = false;
+      for (const bp of bPositions) { if (dist(x,z,bp.x,bp.z) < 6) { overlap=true; break; } }
+      if (overlap) continue;
+      if (Math.random() < 0.35) continue; // sparse
+
+      const w = rand(4,10), d = rand(4,10), h = rand(3,14);
+      const bMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        bMats[randI(0,3)]
+      );
+      bMesh.position.set(x, h/2, z);
+      bMesh.castShadow = true;
+      bMesh.receiveShadow = true;
+      S.scene.add(bMesh);
+      bPositions.push({ x, z, w, d, h });
+
+      const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(w+0.3, 0.2, d+0.3),
+        new THREE.MeshLambertMaterial({ color: 0x555555 })
+      );
+      roof.position.set(x, h, z);
+      roof.castShadow = true;
+      S.scene.add(roof);
+    }
+  }
+  S.buildings = bPositions;
+
+  // Trees in clustered groups
+  const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5a4a3a });
+  const leafMat = new THREE.MeshLambertMaterial({ color: 0x3a7a3a });
+  const treePositions = [];
+  for (let ci = 0; ci < 55; ci++) {
+    const cx = rand(-H+15, H-15), cz = rand(-H+15, H-15);
+    if (nearRoad(cx, cz)) continue;
+    if (dist(cx, cz, S.hqs.nato.x, S.hqs.nato.z) < 30) continue;
+    if (dist(cx, cz, S.hqs.warsaw.x, S.hqs.warsaw.z) < 30) continue;
+    let skip = false;
+    for (const o of objPos) { if (dist(cx, cz, o.x, o.z) < 25) { skip=true; break; } }
+    if (skip) continue;
+    let inCluster = false;
+    for (const tp of treePositions) { if (dist(cx, cz, tp.x, tp.z) < 20) { inCluster=true; break; } }
+    if (inCluster) continue;
+    const count = randI(2, 4);
+    for (let ti = 0; ti < count; ti++) {
+      const x = cx + rand(-6, 6), z = cz + rand(-6, 6);
+      if (Math.abs(x) > H-8 || Math.abs(z) > H-8) continue;
+      if (nearRoad(x, z)) continue;
+      let blocked = false;
+      for (const bp of bPositions) { if (dist(x, z, bp.x, bp.z) < 7) { blocked=true; break; } }
+      if (blocked) continue;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 1.8, 5), trunkMat);
+      trunk.position.set(x, 0.9, z);
+      S.scene.add(trunk);
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(rand(1.2, 2.8), 6, 6), leafMat);
+      leaf.position.set(x, rand(2.2, 3.8), z);
+      S.scene.add(leaf);
+      treePositions.push({ x, z });
+    }
+  }
+  S.trees = treePositions;
+
+  // Build HQs
+  buildHQ(S.hqs.nato.x, S.hqs.nato.z, 'nato');
+  buildHQ(S.hqs.warsaw.x, S.hqs.warsaw.z, 'warsaw');
+
+  // Build objectives
+  for (let i = 0; i < objPos.length; i++) {
+    buildObj(objPos[i].x, objPos[i].z, objPos[i].label, i);
+  }
+
+}
+
+function buildHQ(x, z, team) {
+  const col = CFG.TEAMS[team].color;
+  const main = new THREE.Mesh(
+    new THREE.BoxGeometry(16, 8, 16),
+    new THREE.MeshLambertMaterial({ color: col })
+  );
+  main.position.set(x, 4, z);
+  main.castShadow = true;
+  main.receiveShadow = true;
+  S.scene.add(main);
+
+  const wall = new THREE.Mesh(
+    new THREE.BoxGeometry(18, 2.5, 18),
+    new THREE.MeshLambertMaterial({ color: 0x888888 })
+  );
+  wall.position.set(x, 1.25, z);
+  wall.receiveShadow = true;
+  S.scene.add(wall);
+
+  const flag = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.15, 0.15, 6, 5),
+    new THREE.MeshLambertMaterial({ color: 0xcccccc })
+  );
+  flag.position.set(x+6, 6, z+6);
+  S.scene.add(flag);
+  const banner = new THREE.Mesh(
+    new THREE.BoxGeometry(2.5, 1.5, 0.1),
+    new THREE.MeshLambertMaterial({ color: col })
+  );
+  banner.position.set(x+7.5, 6.8, z+6);
+  S.scene.add(banner);
+
+  // Team label ring
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(10, 12, 32),
+    new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.25 })
+  );
+  ring.rotation.x = -Math.PI/2;
+  ring.position.set(x, 0.2, z);
+  S.scene.add(ring);
+}
+
+function buildObj(x, z, label, idx) {
+  const pillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.5, 2, 6, 10),
+    new THREE.MeshLambertMaterial({ color: 0xcccccc })
+  );
+  pillar.position.set(x, 3, z);
+  pillar.castShadow = true;
+  S.scene.add(pillar);
+
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(3, 0.5, 8, 20),
+    new THREE.MeshStandardMaterial({ color: 0x888888, emissive: 0x444444 })
+  );
+  ring.position.set(x, 5, z);
+  ring.rotation.x = Math.PI/2;
+  S.scene.add(ring);
+
+  const glow = new THREE.Mesh(
+    new THREE.RingGeometry(2.5, 4, 24),
+    new THREE.MeshBasicMaterial({ color: 0x888888, side: THREE.DoubleSide, transparent: true, opacity: 0.3 })
+  );
+  glow.rotation.x = -Math.PI/2;
+  glow.position.set(x, 0.15, z);
+  S.scene.add(glow);
+
+  S.objectives.push({
+    x, z, label, idx, team: null,
+    progress: { nato: 0, warsaw: 0 },
+    mesh: pillar, ring, glow,
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// PATHFINDING
+// ═══════════════════════════════════════════════════════════
+function nearestNode(x, z) {
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < S.roadNodes.length; i++) {
+    const d = dist(x, z, S.roadNodes[i].x, S.roadNodes[i].z);
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+
+function aStar(startIdx, endIdx) {
+  if (startIdx === endIdx) return [startIdx];
+  const open = new Set([startIdx]);
+  const cameFrom = {};
+  const gScore = {}; gScore[startIdx] = 0;
+  const fScore = {}; fScore[startIdx] = dist(S.roadNodes[startIdx].x, S.roadNodes[startIdx].z, S.roadNodes[endIdx].x, S.roadNodes[endIdx].z);
+
+  while (open.size > 0) {
+    let cur = null, curF = Infinity;
+    for (const n of open) { if (fScore[n] < curF) { cur = n; curF = fScore[n]; } }
+    if (cur === endIdx) {
+      const path = [cur];
+      while (cameFrom[cur] !== undefined) { cur = cameFrom[cur]; path.unshift(cur); }
+      return path;
+    }
+    open.delete(cur);
+    for (const nb of S.adj[cur] || []) {
+      const tentative = gScore[cur] + dist(S.roadNodes[cur].x, S.roadNodes[cur].z, S.roadNodes[nb].x, S.roadNodes[nb].z);
+      if ((gScore[nb] === undefined || tentative < gScore[nb])) {
+        cameFrom[nb] = cur;
+        gScore[nb] = tentative;
+        fScore[nb] = tentative + dist(S.roadNodes[nb].x, S.roadNodes[nb].z, S.roadNodes[endIdx].x, S.roadNodes[endIdx].z);
+        open.add(nb);
+      }
+    }
+  }
+  return null;
+}
+
+function calcPath(fromX, fromZ, toX, toZ) {
+  const s = nearestNode(fromX, fromZ);
+  const e = nearestNode(toX, toZ);
+  const route = aStar(s, e);
+  if (!route) return [{ x: toX, z: toZ }];
+  const waypoints = route.map(i => ({ x: S.roadNodes[i].x, z: S.roadNodes[i].z }));
+  waypoints.push({ x: toX, z: toZ });
+  return waypoints;
+}
+
+// ═══════════════════════════════════════════════════════════
+// UNIT SYSTEM
+// ═══════════════════════════════════════════════════════════
+function createUnitMesh(type, team) {
+  const group = new THREE.Group();
+  const col = CFG.TEAMS[team].color;
+  const cfg = CFG.UNITS[type];
+
+  if (type === 'tank') {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(8, 2.5, 12), new THREE.MeshLambertMaterial({ color: col }));
+    body.position.y = 1.25;
+    group.add(body);
+    const turret = new THREE.Mesh(new THREE.BoxGeometry(5, 1.5, 5), new THREE.MeshLambertMaterial({ color: 0x888888 }));
+    turret.position.y = 2.5;
+    group.add(turret);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 4, 6), new THREE.MeshLambertMaterial({ color: 0x666666 }));
+    barrel.rotation.x = Math.PI/2;
+    barrel.position.set(0, 2.5, 3);
+    group.add(barrel);
+  } else {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(2, 2.5, 3, 8), new THREE.MeshLambertMaterial({ color: col }));
+    body.position.y = 1.5;
+    group.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(1, 6, 5), new THREE.MeshLambertMaterial({ color: 0xccbbaa }));
+    head.position.y = 3.2;
+    group.add(head);
+    if (type === 'rpg') {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 3, 6), new THREE.MeshLambertMaterial({ color: 0x555555 }));
+      tube.rotation.x = Math.PI/2;
+      tube.position.set(0.8, 1.8, 0);
+      group.add(tube);
+    }
+  }
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(2, 3.5, 24),
+    new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
+  );
+  ring.rotation.x = -Math.PI/2;
+  ring.position.y = 0.1;
+  group.add(ring);
+
+  return group;
+}
+
+function spawnUnit(type, team, x, z) {
+  const cfg = CFG.UNITS[type];
+  const mesh = createUnitMesh(type, team);
+  mesh.position.set(x, 0, z);
+  S.scene.add(mesh);
+
+  const hpBg = new THREE.Mesh(new THREE.BoxGeometry(4, 0.3, 0.5), new THREE.MeshBasicMaterial({ color: 0x222222 }));
+  hpBg.position.set(0, 5.5, 0);
+  mesh.add(hpBg);
+  const hpFill = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.2, 0.4), new THREE.MeshBasicMaterial({ color: 0x44cc44 }));
+  hpFill.position.set(0, 5.5, 0);
+  hpFill.name = 'hp';
+  mesh.add(hpFill);
+
+  const target = findTarget(team, x, z);
+  const path = target ? calcPath(x, z, target.x, target.z) : [];
+
+  const unit = {
+    type, team, x, z, hp: cfg.hp, maxHp: cfg.hp,
+    dmg: cfg.dmg, range: cfg.range, spd: cfg.spd, rate: cfg.rate,
+    val: cfg.val, alive: true, mesh,
+    atkCd: 0, path, pathIdx: 0,
+    target, heal: cfg.heal || 0,
+    spawnFlash: 1.0,
+  };
+  S.units.push(unit);
+  return unit;
+}
+
+function findTarget(team, fromX, fromZ) {
+  // Nearest enemy or neutral objective
+  let best = null, bd = Infinity;
+  for (const o of S.objectives) {
+    if (o.team !== team) {
+      const d = dist(fromX, fromZ, o.x, o.z);
+      if (d < bd) { bd = d; best = o; }
+    }
+  }
+  // Enemy HQ if all objectives owned
+  const enemyTeam = team === 'nato' ? 'warsaw' : 'nato';
+  if (!best) best = { x: S.hqs[enemyTeam].x, z: S.hqs[enemyTeam].z };
+  return best;
+}
+
+function updateUnits(dt) {
+  for (const u of S.units) {
+    if (!u.alive) continue;
+    if (u.spawnFlash > 0) u.spawnFlash -= dt;
+    u.atkCd = Math.max(0, u.atkCd - dt);
+
+    // Re-evaluate target if current one is captured
+    if (u.target) {
+      const owned = S.objectives.find(o => o.x === u.target.x && o.z === u.target.z);
+      if (owned && owned.team === u.team) {
+        u.target = findTarget(u.team, u.x, u.z);
+        u.path = calcPath(u.x, u.z, u.target.x, u.target.z);
+        u.pathIdx = 0;
+      }
+    }
+
+    // Find nearest enemy in range
+    let enemy = null, ed = Infinity;
+    for (const o of S.units) {
+      if (o.team === u.team || !o.alive) continue;
+      const d = dist(u.x, u.z, o.x, o.z);
+      if (d < u.range && d < ed) { ed = d; enemy = o; }
+    }
+
+    if (enemy && u.atkCd <= 0) {
+      enemy.hp -= u.dmg;
+      u.atkCd = 1/u.rate;
+      spawnProj(u.x, u.z, enemy);
+      if (enemy.hp <= 0) {
+        enemy.alive = false;
+        S.scene.remove(enemy.mesh);
+        S.econ.tickets[enemy.team] = Math.max(0, S.econ.tickets[enemy.team] - enemy.val);
+      }
+    }
+
+    // Move toward target if not fighting (or if enemy out of range)
+    if (!enemy && u.path && u.pathIdx < u.path.length) {
+      const wp = u.path[u.pathIdx];
+      const d = dist(u.x, u.z, wp.x, wp.z);
+      if (d < 1.5) {
+        u.pathIdx++;
+      } else {
+        const step = u.spd * dt;
+        u.x += (wp.x - u.x) / d * step;
+        u.z += (wp.z - u.z) / d * step;
+      }
+    } else if (!enemy && u.target) {
+      // Direct movement if no path
+      const d = dist(u.x, u.z, u.target.x, u.target.z);
+      if (d > 2) {
+        const step = u.spd * dt;
+        u.x += (u.target.x - u.x) / d * step;
+        u.z += (u.target.z - u.z) / d * step;
+      }
+    }
+
+    u.mesh.position.set(u.x, 0, u.z);
+    // Face movement direction
+    if (!enemy && u.path && u.pathIdx < u.path.length) {
+      const wp = u.path[u.pathIdx];
+      const angle = Math.atan2(wp.x - u.x, wp.z - u.z);
+      u.mesh.rotation.y = angle;
+    }
+
+    // Update HP bar
+    const hpFill = u.mesh.getObjectByName('hp');
+    if (hpFill) {
+      const pct = u.hp / u.maxHp;
+      hpFill.scale.x = pct;
+      hpFill.position.x = -(3.8 * (1 - pct)) / 2;
+      hpFill.material.color.setHex(pct > 0.5 ? 0x44cc44 : pct > 0.25 ? 0xcccc44 : 0xcc4444);
+    }
+    u.hp = Math.min(u.maxHp, u.hp);
+
+    // Healing (medic)
+    if (u.heal > 0 && u.alive) {
+      for (const ally of S.units) {
+        if (ally.team === u.team && ally.alive && ally.hp < ally.maxHp && dist(u.x,u.z,ally.x,ally.z) < 15) {
+          ally.hp = Math.min(ally.maxHp, ally.hp + u.heal * dt);
+        }
+      }
+    }
+  }
+  S.units = S.units.filter(u => u.alive);
+}
+
+// ═══════════════════════════════════════════════════════════
+// PROJECTILES
+// ═══════════════════════════════════════════════════════════
+function spawnProj(fromX, fromZ, target) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.2, 6), new THREE.MeshBasicMaterial({ color: 0xffff88 }));
+  m.position.set(fromX, 1, fromZ);
+  S.scene.add(m);
+  S.projs.push({ mesh: m, fromX, fromZ, target, t: 0, dur: 0.3 });
+}
+
+function updateProjs(dt) {
+  for (const p of S.projs) {
+    p.t += dt;
+    const t = clamp(p.t / p.dur, 0, 1);
+    p.mesh.position.set(
+      lerp(p.fromX, p.target.x, t),
+      lerp(1, 0.5, t) + Math.sin(t * Math.PI) * 0.5,
+      lerp(p.fromZ, p.target.z, t)
+    );
+    if (t >= 1) { S.scene.remove(p.mesh); p.dead = true; }
+  }
+  S.projs = S.projs.filter(p => !p.dead);
+}
+
+// ═══════════════════════════════════════════════════════════
+// OBJECTIVES
+// ═══════════════════════════════════════════════════════════
+function updateObjectives(dt) {
+  for (const obj of S.objectives) {
+    const near = { nato: 0, warsaw: 0 };
+    for (const u of S.units) {
+      if (!u.alive) continue;
+      if (dist(u.x, u.z, obj.x, obj.z) < CFG.CAP_RANGE) {
+        near[u.team]++;
+      }
+    }
+
+    if (near.nato > 0 && near.warsaw === 0) {
+      obj.progress.nato = Math.min(CFG.CAPTURE, obj.progress.nato + dt);
+      if (obj.progress.nato >= CFG.CAPTURE) {
+        obj.team = 'nato';
+        obj.progress.nato = CFG.CAPTURE;
+        obj.progress.warsaw = 0;
+      }
+    } else if (near.warsaw > 0 && near.nato === 0) {
+      obj.progress.warsaw = Math.min(CFG.CAPTURE, obj.progress.warsaw + dt);
+      if (obj.progress.warsaw >= CFG.CAPTURE) {
+        obj.team = 'warsaw';
+        obj.progress.warsaw = CFG.CAPTURE;
+        obj.progress.nato = 0;
+      }
+    }
+    // Contested: no progress
+    if (near.nato > 0 && near.warsaw > 0) {
+      // Both present, no change (could add de-capture but keep simple)
+    }
+
+    // Update visual
+    const col = obj.team === 'nato' ? 0x5B9BD5 : obj.team === 'warsaw' ? 0xE74C3C : 0x888888;
+    const emCol = obj.team === 'nato' ? 0x2a5a8a : obj.team === 'warsaw' ? 0x8a2a2a : 0x444444;
+    if (obj.ring) {
+      obj.ring.material.color.setHex(col);
+      obj.ring.material.emissive.setHex(emCol);
+    }
+    if (obj.glow) {
+      obj.glow.material.color.setHex(col);
+      obj.glow.material.opacity = 0.15 + (obj.progress.nato / CFG.CAPTURE) * (obj.team === 'nato' ? 0.35 : 0) +
+        (obj.progress.warsaw / CFG.CAPTURE) * (obj.team === 'warsaw' ? 0.35 : 0);
+    }
+
+    // Update UI
+    const dot = document.querySelector(`[data-obj="${obj.idx}"]`);
+    if (dot) {
+      dot.className = `obj-owner ${obj.team || 'neutral'}`;
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// ECONOMY
+// ═══════════════════════════════════════════════════════════
+function updateEconomy(dt) {
+  S.time += dt;
+
+  // CP generation
+  const natoObj = S.objectives.filter(o => o.team === 'nato').length;
+  const warsawObj = S.objectives.filter(o => o.team === 'warsaw').length;
+  // Player (NATO) gains CP
+  S.econ.cp += (CFG.CP_BASE + natoObj * CFG.CP_OBJ) * dt;
+  // Enemy AI gains CP separately
+  if (!S.aiCp) S.aiCp = CFG.START_CP;
+  S.aiCp += (CFG.CP_BASE + warsawObj * CFG.CP_OBJ) * dt;
+
+  // Ticket drain (majority holder)
+  if (natoObj >= 3) S.econ.tickets.warsaw = Math.max(0, S.econ.tickets.warsaw - CFG.DRAIN * dt);
+  if (warsawObj >= 3) S.econ.tickets.nato = Math.max(0, S.econ.tickets.nato - CFG.DRAIN * dt);
+
+  // Update UI
+  document.getElementById('cp-display').textContent = `CP: ${Math.floor(S.econ.cp)}`;
+  document.getElementById('tickets-nato').textContent = Math.floor(S.econ.tickets.nato);
+  document.getElementById('tickets-warsaw').textContent = Math.floor(S.econ.tickets.warsaw);
+  document.getElementById('timer-display').textContent =
+    `${String(Math.floor(S.time/60)).padStart(2,'0')}:${String(Math.floor(S.time%60)).padStart(2,'0')}`;
+
+  // Update deploy buttons
+  document.querySelectorAll('.deploy-btn').forEach(btn => {
+    const type = btn.dataset.unit;
+    const cost = CFG.UNITS[type].cost;
+    btn.classList.toggle('locked', S.econ.cp < cost);
+  });
+
+  // Check victory
+  if (S.econ.tickets.nato <= 0) endGame('warsaw', 'Warsaw Pact forces have broken through NATO defenses');
+  if (S.econ.tickets.warsaw <= 0) endGame('nato', 'NATO forces have secured the city');
+}
+
+// ═══════════════════════════════════════════════════════════
+// AI
+// ═══════════════════════════════════════════════════════════
+function updateAI(dt) {
+  if (S.time - S.lastAI < CFG.AI_INT) return;
+  S.lastAI = S.time;
+  if (S.gameOver) return;
+
+  const team = 'warsaw';
+  const cp = S.aiCp || 0;
+
+  // Determine which unit to buy
+  const types = Object.keys(CFG.UNITS);
+  const affordable = types.filter(t => CFG.UNITS[t].cost <= cp);
+  if (affordable.length === 0) return;
+
+  // Prefer tanks if enough CP, otherwise mix
+  let chosen;
+  if (cp >= CFG.UNITS.tank.cost && Math.random() < 0.4) {
+    chosen = 'tank';
+  } else if (cp >= CFG.UNITS.rpg.cost && Math.random() < 0.3) {
+    chosen = 'rpg';
+  } else if (cp >= CFG.UNITS.medic.cost && Math.random() < 0.3) {
+    chosen = 'medic';
+  } else {
+    chosen = 'rifleman';
+  }
+
+  const cfg = CFG.UNITS[chosen];
+  if (cp < cfg.cost) { chosen = 'rifleman'; if (CFG.UNITS.rifleman.cost > cp) return; }
+
+  S.aiCp -= CFG.UNITS[chosen].cost;
+
+  // Choose spawn point (HQ or owned objective)
+  const spawns = [{ x: S.hqs[team].x, z: S.hqs[team].z }];
+  for (const o of S.objectives) { if (o.team === team) spawns.push({ x: o.x, z: o.z }); }
+  const sp = spawns[randI(0, spawns.length-1)];
+
+  // Find target - prioritize contested/undefended objectives
+  const targets = S.objectives.filter(o => o.team !== team);
+  let tgt;
+  if (targets.length > 0) {
+    // Pick objective with fewest defending units
+    let minD = Infinity;
+    for (const t of targets) {
+      const defenders = S.units.filter(u => u.team === team && u.alive && dist(u.x,u.z,t.x,t.z) < 40).length;
+      if (defenders < minD) { minD = defenders; tgt = t; }
+    }
+  }
+  if (!tgt) tgt = { x: S.hqs.nato.x, z: S.hqs.nato.z };
+
+  const unit = spawnUnit(chosen, team, sp.x, sp.z);
+  unit.target = tgt;
+  unit.path = calcPath(sp.x, sp.z, tgt.x, tgt.z);
+  unit.pathIdx = 0;
+
+  // Add spawn visual
+  addSpawnPing(sp.x, sp.z, 'warsaw', CFG.SPAWN_DELAY);
+}
+
+// ═══════════════════════════════════════════════════════════
+// SPAWN SYSTEM (Player)
+// ═══════════════════════════════════════════════════════════
+function getSpawns(team) {
+  const pts = [{ x: S.hqs[team].x, z: S.hqs[team].z }];
+  for (const o of S.objectives) { if (o.team === team) pts.push({ x: o.x, z: o.z }); }
+  return pts;
+}
+
+function findValidSpawn(x, z, team) {
+  let best = null, bd = CFG.SPAWN_RANGE;
+  for (const sp of getSpawns(team)) {
+    const d = dist(x, z, sp.x, sp.z);
+    if (d < bd) { bd = d; best = sp; }
+  }
+  return best;
+}
+
+function addSpawnPing(x, z, team, dur) {
+  const el = document.createElement('div');
+  el.className = 'spawn-ring';
+  el.dataset.sx = x;
+  el.dataset.sz = z;
+  el.dataset.expires = S.time + dur;
+  document.getElementById('ui').appendChild(el);
+  S.ui.queue.push({ el, x, z, expire: S.time + dur, team });
+}
+
+function initDeployUI() {
+  document.querySelectorAll('.deploy-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (S.gameOver) return;
+      const type = btn.dataset.unit;
+      const cost = CFG.UNITS[type].cost;
+      if (S.econ.cp < cost) return;
+      if (S.ui.placing === type) {
+        S.ui.placing = null;
+        btn.classList.remove('active');
+        setStatus('');
+        return;
+      }
+      S.ui.placing = type;
+      document.querySelectorAll('.deploy-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      setStatus(`Click on the map near an owned objective to deploy ${CFG.UNITS[type].label} (${cost} CP)`);
+    });
+  });
+}
+
+function setStatus(text) {
+  const el = document.getElementById('status-bar');
+  if (!text) { el.classList.remove('visible'); el.textContent = ''; return; }
+  el.textContent = text;
+  el.classList.add('visible');
+}
+
+// ═══════════════════════════════════════════════════════════
+// CAMERA
+// ═══════════════════════════════════════════════════════════
+function updateCamera(dt) {
+  const c = S.camCtrl;
+  const keys = S.keys || {};
+
+  let dx = 0, dz = 0;
+  if (keys['w']||keys['W']) dz += 1;
+  if (keys['s']||keys['S']) dz -= 1;
+  if (keys['a']||keys['A']) dx -= 1;
+  if (keys['d']||keys['D']) dx += 1;
+
+  const panSpd = c.zoom * 0.8;
+  if (dx || dz) {
+    const len = Math.hypot(dx, dz);
+    c.x += (dx/len) * panSpd * dt;
+    c.z += (dz/len) * panSpd * dt;
+  }
+
+  const H = CFG.MAP/2;
+  c.x = clamp(c.x, -H+20, H-20);
+  c.z = clamp(c.z, -H+20, H-20);
+
+  S.cam.position.set(c.x, 200, c.z);
+  S.cam.lookAt(c.x, 0, c.z);
+}
+
+// ═══════════════════════════════════════════════════════════
+// MINIMAP
+// ═══════════════════════════════════════════════════════════
+function updateMinimap() {
+  const canvas = document.getElementById('minimap');
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  const H = CFG.MAP/2;
+  const mx = x => (x + H) / CFG.MAP * w;
+  const my = z => (1 - (z + H) / CFG.MAP) * h;
+
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = '#444';
+  for (const b of S.buildings) {
+    ctx.fillRect(mx(b.x)-1, my(b.z)-1, 2, 2);
+  }
+
+  ctx.strokeStyle = '#555';
+  ctx.lineWidth = 1;
+  for (const e of S.roadEdges) {
+    const n1 = S.roadNodes[e.f], n2 = S.roadNodes[e.t];
+    ctx.beginPath();
+    ctx.moveTo(mx(n1.x), my(n1.z));
+    ctx.lineTo(mx(n2.x), my(n2.z));
+    ctx.stroke();
+  }
+
+  for (const o of S.objectives) {
+    ctx.beginPath();
+    ctx.arc(mx(o.x), my(o.z), 4, 0, Math.PI*2);
+    ctx.fillStyle = o.team === 'nato' ? '#5B9BD5' : o.team === 'warsaw' ? '#E74C3C' : '#666';
+    ctx.fill();
+  }
+
+  for (const team of ['nato','warsaw']) {
+    const hq = S.hqs[team];
+    ctx.fillStyle = team === 'nato' ? '#5B9BD5' : '#E74C3C';
+    ctx.fillRect(mx(hq.x)-4, my(hq.z)-4, 8, 8);
+  }
+
+  for (const u of S.units) {
+    if (!u.alive) continue;
+    ctx.fillStyle = u.team === 'nato' ? '#5B9BD5' : '#E74C3C';
+    ctx.fillRect(mx(u.x)-1.5, my(u.z)-1.5, 3, 3);
+  }
+
+  const as = innerWidth/innerHeight;
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.lineWidth = 1;
+  const vw = S.camCtrl.zoom*2*as / CFG.MAP * w;
+  const vh = S.camCtrl.zoom*2 / CFG.MAP * h;
+  ctx.strokeRect(mx(S.camCtrl.x - S.camCtrl.zoom*as), my(S.camCtrl.z + S.camCtrl.zoom), vw, vh);
+
+  canvas.onclick = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mxr = (e.clientX - rect.left) / rect.width;
+    const myr = (e.clientY - rect.top) / rect.height;
+    S.camCtrl.x = (mxr * CFG.MAP - H);
+    S.camCtrl.z = (H - myr * CFG.MAP);
+  };
+}
+
+// ═══════════════════════════════════════════════════════════
+// RAYCASTER
+// ═══════════════════════════════════════════════════════════
+let _raycaster = new THREE.Raycaster();
+let _plane = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
+const _mouse = new THREE.Vector2();
+
+function screenToWorld(clientX, clientY) {
+  const rect = S.rdr.domElement.getBoundingClientRect();
+  _mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  _mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  _raycaster.setFromCamera(_mouse, S.cam);
+  const pt = new THREE.Vector3();
+  _raycaster.ray.intersectPlane(_plane, pt);
+  return pt;
+}
+
+// ═══════════════════════════════════════════════════════════
+// EVENTS
+// ═══════════════════════════════════════════════════════════
+function initEvents() {
+  S.keys = {};
+
+  addEventListener('keydown', e => { S.keys[e.key] = true; });
+  addEventListener('keyup', e => { S.keys[e.key] = false; });
+
+  S.rdr.domElement.addEventListener('contextmenu', e => e.preventDefault());
+
+  S.rdr.domElement.addEventListener('mousedown', e => {
+    if (e.button === 2) { // RMB drag
+      S.camCtrl.dragging = true;
+      S.camCtrl.dragPrev = { x: e.clientX, y: e.clientY };
+    }
+  });
+
+  addEventListener('mousemove', e => {
+    if (S.camCtrl.dragging) {
+      const dx = e.clientX - S.camCtrl.dragPrev.x;
+      const dy = e.clientY - S.camCtrl.dragPrev.y;
+      const as = innerWidth/innerHeight;
+      S.camCtrl.x -= dx / innerWidth * S.camCtrl.zoom * 2 * as;
+      S.camCtrl.z += dy / innerHeight * S.camCtrl.zoom * 2;
+      S.camCtrl.dragPrev = { x: e.clientX, y: e.clientY };
+    }
+    // Update mouse world pos for ghost
+    const pt = screenToWorld(e.clientX, e.clientY);
+    S.mouse.wx = pt.x;
+    S.mouse.wz = pt.z;
+  });
+
+  addEventListener('mouseup', e => {
+    if (e.button === 2) S.camCtrl.dragging = false;
+  });
+
+  S.rdr.domElement.addEventListener('wheel', e => {
+    e.preventDefault();
+    S.camCtrl.zoom = clamp(S.camCtrl.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 25, 160);
+    onResize();
+  }, { passive: false });
+
+  S.rdr.domElement.addEventListener('click', e => {
+    if (S.gameOver) return;
+    if (S.camCtrl.dragging) return; // was a drag, not click
+    if (!S.ui.placing) return;
+
+    const type = S.ui.placing;
+    const cost = CFG.UNITS[type].cost;
+    if (S.econ.cp < cost) return;
+
+    const pt = screenToWorld(e.clientX, e.clientY);
+    const sp = findValidSpawn(pt.x, pt.z, 'nato');
+    if (!sp) {
+      setStatus('Must place near HQ or owned objective');
+      return;
+    }
+
+    S.econ.cp -= cost;
+    addSpawnPing(sp.x, sp.z, 'nato', CFG.SPAWN_DELAY);
+    S.ui.queue.push({
+      x: sp.x, z: sp.z, type, team: 'nato',
+      expire: S.time + CFG.SPAWN_DELAY, timer: CFG.SPAWN_DELAY, totalTime: CFG.SPAWN_DELAY
+    });
+
+    S.ui.placing = null;
+    document.querySelectorAll('.deploy-btn').forEach(b => b.classList.remove('active'));
+    setStatus('');
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// GHOST UNIT (placement preview)
+// ═══════════════════════════════════════════════════════════
+function updateGhost() {
+  if (S.ui.ghost) {
+    S.scene.remove(S.ui.ghost);
+    S.ui.ghost = null;
+  }
+  if (!S.ui.placing) return;
+
+  const type = S.ui.placing;
+  const team = 'nato';
+  const mesh = createUnitMesh(type, team);
+  // Make transparent
+  mesh.traverse(c => { if (c.isMesh) { c.material = c.material.clone(); c.material.transparent = true; c.material.opacity = 0.5; } });
+  const sp = findValidSpawn(S.mouse.wx, S.mouse.wz, team);
+  const valid = !!sp;
+
+  mesh.position.set(S.mouse.wx, 0, S.mouse.wz);
+  // Tint based on validity
+  mesh.traverse(c => {
+    if (c.isMesh && c.material) {
+      c.material.color.setHex(valid ? 0x44cc44 : 0xcc4444);
+    }
+  });
+  S.scene.add(mesh);
+  S.ui.ghost = mesh;
+}
+
+// ═══════════════════════════════════════════════════════════
+// GAME LOOP
+// ═══════════════════════════════════════════════════════════
+function endGame(winner, desc) {
+  S.gameOver = true;
+  document.getElementById('winner-text').textContent = winner === 'nato' ? 'VICTORY' : 'DEFEAT';
+  document.getElementById('winner-text').style.color = winner === 'nato' ? '#5B9BD5' : '#E74C3C';
+  document.getElementById('winner-desc').textContent = desc;
+  document.getElementById('game-over').classList.add('show');
+}
+
+function resetGame() {
+  // Simple reload for prototype
+  location.reload();
+}
+
+function gameLoop() {
+  requestAnimationFrame(gameLoop);
+  if (S.gameOver) {
+    S.rdr.render(S.scene, S.cam);
+    return;
+  }
+
+  const dt = Math.min(S.clock.getDelta(), 0.05);
+  const FDT = 0.1;
+  if (dt > 0) {
+    // Fixed timestep accumulation
+    S._acc = (S._acc || 0) + dt;
+    while (S._acc >= FDT) {
+      updateEconomy(FDT);
+      updateObjectives(FDT);
+      updateUnits(FDT);
+      updateProjs(FDT);
+      updateAI(FDT);
+      // Process spawn queue
+      processSpawns(FDT);
+      S._acc -= FDT;
+    }
+  }
+
+  updateCamera(dt);
+  updateGhost();
+  updateMinimap();
+  updateSpawnPings();
+
+  S.rdr.render(S.scene, S.cam);
+}
+
+function processSpawns(dt) {
+  const toRemove = [];
+  for (let i = 0; i < S.ui.queue.length; i++) {
+    const q = S.ui.queue[i];
+    if (!q.type) continue; // DOM pings
+    q.timer -= dt;
+    if (q.timer <= 0) {
+      const u = spawnUnit(q.type, q.team, q.x, q.z);
+      // Find nearest enemy objective as target
+      const tgt = findTarget(q.team, q.x, q.z);
+      u.target = tgt;
+      u.path = calcPath(q.x, q.z, tgt.x, tgt.z);
+      u.pathIdx = 0;
+      toRemove.push(i);
+    }
+  }
+  for (let i = toRemove.length-1; i >= 0; i--) {
+    S.ui.queue.splice(toRemove[i], 1);
+  }
+  // Clean up expired DOM pings
+  S.ui.queue = S.ui.queue.filter(q => q.type || q.expire > S.time);
+}
+
+function updateSpawnPings() {
+  const now = S.time;
+  document.querySelectorAll('.deploy-btn .spawn-progress').forEach(b => b.style.width = '0%');
+  document.querySelectorAll('.spawn-ring').forEach(el => {
+    const expire = parseFloat(el.dataset.expires);
+    if (now >= expire) { el.remove(); return; }
+    const sx = parseFloat(el.dataset.sx);
+    const sz = parseFloat(el.dataset.sz);
+    const vec = new THREE.Vector3(sx, 0.5, sz);
+    vec.project(S.cam);
+    const rect = S.rdr.domElement.getBoundingClientRect();
+    const x = (vec.x/2+0.5)*rect.width + rect.left;
+    const y = (-vec.y/2+0.5)*rect.height + rect.top;
+    el.style.left = (x-12)+'px';
+    el.style.top = (y-12)+'px';
+    const pct = 1 - (expire - now) / CFG.SPAWN_DELAY;
+    const size = 16 + pct * 20;
+    el.style.width = size+'px';
+    el.style.height = size+'px';
+  });
+  for (const q of S.ui.queue) {
+    if (!q.type) continue;
+    const btn = document.querySelector(`.deploy-btn[data-unit="${q.type}"]`);
+    if (btn) {
+      const pct = (1 - q.timer / q.totalTime) * 100;
+      btn.querySelector('.spawn-progress').style.width = pct + '%';
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════
+function init() {
+  initThree();
+  genMap();
+  initEvents();
+  initDeployUI();
+
+  document.getElementById('restart-btn').addEventListener('click', resetGame);
+
+  // Seed initial units for both teams
+  for (let i = 0; i < 3; i++) {
+    const u = spawnUnit('rifleman', 'nato', S.hqs.nato.x+rand(-8,8), S.hqs.nato.z+rand(-8,8));
+    const tgt = findTarget('nato', u.x, u.z);
+    u.target = tgt;
+    u.path = calcPath(u.x, u.z, tgt.x, tgt.z);
+    u.pathIdx = 0;
+  }
+  for (let i = 0; i < 3; i++) {
+    const u = spawnUnit('rifleman', 'warsaw', S.hqs.warsaw.x+rand(-8,8), S.hqs.warsaw.z+rand(-8,8));
+    const tgt = findTarget('warsaw', u.x, u.z);
+    u.target = tgt;
+    u.path = calcPath(u.x, u.z, tgt.x, tgt.z);
+    u.pathIdx = 0;
+  }
+
+  gameLoop();
+}
+
+init();
+</script>
+</body>
+</html>
