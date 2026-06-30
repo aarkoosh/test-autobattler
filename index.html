@@ -68,11 +68,12 @@ html, body { width: 100%; height: 100%; overflow: hidden; font-family: 'Segoe UI
 
 /* ── BOTTOM BAR ── */
 #bottom-bar {
-  position: absolute; bottom: 0; left: 0; right: 0; height: 64px;
+  position: absolute; bottom: 0; left: 0; right: 0; height: auto;
   background: linear-gradient(0deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.35) 100%);
-  display: flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 0 12px; z-index: 10;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 4px 12px; z-index: 10;
 }
+.deploy-row { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .deploy-btn {
   background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
   color: #ddd; padding: 6px 14px; border-radius: 5px;
@@ -164,11 +165,24 @@ html, body { width: 100%; height: 100%; overflow: hidden; font-family: 'Segoe UI
 
   <!-- BOTTOM BAR -->
   <div id="bottom-bar">
-    <button class="deploy-btn" data-unit="rifleman"><span>Rifleman</span><span class="cost">30 CP</span><div class="spawn-progress"></div></button>
-    <button class="deploy-btn" data-unit="medic"><span>Medic</span><span class="cost">50 CP</span><div class="spawn-progress"></div></button>
-    <button class="deploy-btn" data-unit="rpg"><span>RPG</span><span class="cost">70 CP</span><div class="spawn-progress"></div></button>
-    <button class="deploy-btn" data-unit="tank"><span>Tank</span><span class="cost">150 CP</span><div class="spawn-progress"></div></button>
+    <div class="deploy-row">
+      <button class="deploy-btn" data-unit="rifleman"><span>\u{1F52B} Rifleman</span><span class="cost">30 CP</span><div class="spawn-progress"></div></button>
+      <button class="deploy-btn" data-unit="medic"><span>\u{2695} Medic</span><span class="cost">50 CP</span><div class="spawn-progress"></div></button>
+      <button class="deploy-btn" data-unit="rpg"><span>\u{1F4A5} RPG</span><span class="cost">70 CP</span><div class="spawn-progress"></div></button>
+      <button class="deploy-btn" data-unit="tank"><span>\u{2B1B} Tank</span><span class="cost">150 CP</span><div class="spawn-progress"></div></button>
+      <button class="deploy-btn" data-unit="scout"><span>\u{1F441} Scout</span><span class="cost">35 CP</span><div class="spawn-progress"></div></button>
+    </div>
+    <div class="deploy-row">
+      <button class="deploy-btn" data-unit="engineer"><span>\u{1F527} Engineer</span><span class="cost">60 CP</span><div class="spawn-progress"></div></button>
+      <button class="deploy-btn" data-unit="mg"><span>\u{2699} M.Gunner</span><span class="cost">90 CP</span><div class="spawn-progress"></div></button>
+      <button class="deploy-btn" data-unit="radio"><span>\u{1F4E1} Radio Op</span><span class="cost">80 CP</span><div class="spawn-progress"></div></button>
+      <button class="deploy-btn" data-unit="sniper"><span>\u{1F3AF} Sniper</span><span class="cost">120 CP</span><div class="spawn-progress"></div></button>
+      <button class="deploy-btn" data-unit="commander"><span>\u{2B50} Cmdr</span><span class="cost">130 CP</span><div class="spawn-progress"></div></button>
+    </div>
   </div>
+
+  <!-- UNIT TOOLTIP -->
+  <div id="unit-tooltip"></div>
 
   <!-- GAME OVER -->
   <div id="game-over">
@@ -187,14 +201,20 @@ import * as THREE from 'three';
 // CONFIG
 // ═══════════════════════════════════════════════════════════
 const CFG = {
-  MAP: 200, ROAD_W: 5, CP_BASE: 2, CP_OBJ: 1, START_CP: 100,
+  MAP: 400, ROAD_W: 5, CP_BASE: 2, CP_OBJ: 1, START_CP: 100,
   TICKETS: 1000, DRAIN: 3, CAPTURE: 12, CAP_RANGE: 16,
-  SPAWN_DELAY: 5, SPAWN_RANGE: 22, AI_INT: 3,
+  SPAWN_DELAY: 5, SPAWN_RANGE: 55, AI_INT: 3,
   UNITS: {
     rifleman: { hp:100, dmg:15, range:22, spd:14, rate:1, cost:30, val:3, label:'Rifleman' },
     medic:    { hp:80,  dmg:5,  range:15, spd:16, rate:1, cost:50, val:5, label:'Medic', heal:6 },
     rpg:      { hp:120, dmg:40, range:26, spd:11, rate:.8, cost:70, val:7, label:'RPG Soldier' },
     tank:     { hp:350, dmg:65, range:36, spd:9,  rate:.5, cost:150,val:15,label:'Tank' },
+    sniper:   { hp:70,  dmg:80, range:55, spd:12, rate:.33,cost:120,val:12,label:'Sniper' },
+    mg:       { hp:130, dmg:14, range:30, spd:10, rate:3,  cost:90, val:9, label:'Machine Gunner' },
+    radio:    { hp:60,  dmg:0,  range:0,  spd:14, rate:0,  cost:80, val:8, label:'Radio Op', cpBonus:2 },
+    commander:{ hp:150, dmg:22, range:24, spd:13, rate:1,  cost:130,val:13,label:'Commander', buffAura:20 },
+    engineer: { hp:90,  dmg:10, range:18, spd:14, rate:.8, cost:60, val:6, label:'Engineer', repair:10 },
+    scout:    { hp:60,  dmg:14, range:20, spd:24, rate:1.5, cost:35, val:3, label:'Scout' },
   },
   TEAMS: { nato: { color: 0x5B9BD5, name:'NATO' }, warsaw: { color: 0xE74C3C, name:'Warsaw Pact' } },
 };
@@ -206,9 +226,9 @@ const S = {
   scene: null, cam: null, rdr: null, clock: null,
   units: [], projs: [], hqs: {}, objectives: [],
   roadNodes: [], roadEdges: [], adj: {},
-  buildings: [], trees: [],
+  buildings: [], trees: [], riverSegs: [],
   econ: { cp: CFG.START_CP, lastCp: 0, tickets: { nato: CFG.TICKETS, warsaw: CFG.TICKETS } },
-  camCtrl: { x: -40, z: -40, zoom: 70, dragging: false, dragPrev: { x: 0, y: 0 } },
+  camCtrl: { x: -130, z: -130, zoom: 70, dragging: false, dragPrev: { x: 0, y: 0 } },
   ui: { placing: null, queue: [], ghost: null, statusText: '', statusTimer: 0 },
   time: 0, lastAI: 0, gameOver: false, paused: false,
   mouse: { sx: 0, sy: 0, wx: 0, wz: 0 },
@@ -231,7 +251,7 @@ function initThree() {
   const c = document.getElementById('game-container');
   S.scene = new THREE.Scene();
   S.scene.background = new THREE.Color(0x3a3a3a);
-  S.scene.fog = new THREE.Fog(0x3a3a3a, 200, 300);
+  S.scene.fog = new THREE.Fog(0x3a3a3a, 350, 600);
 
   const as = innerWidth/innerHeight;
   S.cam = new THREE.OrthographicCamera(-S.camCtrl.zoom*as, S.camCtrl.zoom*as, S.camCtrl.zoom, -S.camCtrl.zoom, 0.1, 500);
@@ -254,11 +274,11 @@ function initThree() {
   dl.shadow.mapSize.width = 2048;
   dl.shadow.mapSize.height = 2048;
   dl.shadow.camera.near = 1;
-  dl.shadow.camera.far = 300;
-  dl.shadow.camera.left = -120;
-  dl.shadow.camera.right = 120;
-  dl.shadow.camera.top = 120;
-  dl.shadow.camera.bottom = -120;
+  dl.shadow.camera.far = 600;
+  dl.shadow.camera.left = -220;
+  dl.shadow.camera.right = 220;
+  dl.shadow.camera.top = 220;
+  dl.shadow.camera.bottom = -220;
   dl.shadow.bias = -0.001;
   S.scene.add(dl);
   const dl2 = new THREE.DirectionalLight(0x8888ff, 0.2);
@@ -285,7 +305,7 @@ function onResize() {
 function genMap() {
   const H = CFG.MAP/2;
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(CFG.MAP+40, CFG.MAP+40),
+    new THREE.PlaneGeometry(CFG.MAP+80, CFG.MAP+80),
     new THREE.MeshLambertMaterial({ color: 0x8a9a7a })
   );
   ground.rotation.x = -Math.PI/2;
@@ -294,19 +314,19 @@ function genMap() {
   S.scene.add(ground);
 
   // HQ positions
-  S.hqs.nato = { x: -75, z: -75, team:'nato' };
-  S.hqs.warsaw = { x: 75, z: 75, team:'warsaw' };
+  S.hqs.nato = { x: -150, z: -150, team:'nato' };
+  S.hqs.warsaw = { x: 150, z: 150, team:'warsaw' };
 
-  // 5 objectives along the grid
+  // 5 objectives along the diagonal
   const objPos = [
-    { x: -55, z: -45, label:'A' }, { x: -25, z: -20, label:'B' },
-    { x: 0, z: 0, label:'C' },     { x: 25, z: 20, label:'D' },
-    { x: 55, z: 45, label:'E' }
+    { x: -70, z: -50, label:'A' }, { x: -35, z: -25, label:'B' },
+    { x: 0, z: 0, label:'C' },     { x: 35, z: 25, label:'D' },
+    { x: 70, z: 50, label:'E' }
   ];
 
-  // Build 5x5 grid road graph
-  const LANES = [-45, -20, 0, 20, 45];
-  const CROSS = [-55, -25, 0, 25, 55];
+  // Build 3x3 grid road graph
+  const LANES = [-70, 0, 70];
+  const CROSS = [-90, 0, 90];
   const pts = [];
   const edges = [];
 
@@ -332,18 +352,18 @@ function genMap() {
 
   // HQ connections — straight roads from HQs to nearest grid corners
   const natoJct = pts.length;
-  pts.push({ x: -60, z: -60 });
+  pts.push({ x: -120, z: -120 });
   const natoHqNode = pts.length;
   pts.push({ x: S.hqs.nato.x, z: S.hqs.nato.z });
   edges.push({ f: natoJct, t: natoHqNode }); // junction → NATO HQ
-  edges.push({ f: natoJct, t: 0 }); // junction → grid node 0 (-55,-45)
+  edges.push({ f: natoJct, t: 0 }); // junction → grid node 0 (-90,-70)
 
   const warsawJct = pts.length;
-  pts.push({ x: 60, z: 60 });
+  pts.push({ x: 120, z: 120 });
   const warsawHqNode = pts.length;
   pts.push({ x: S.hqs.warsaw.x, z: S.hqs.warsaw.z });
   edges.push({ f: warsawJct, t: warsawHqNode }); // junction → Warsaw HQ
-  edges.push({ f: warsawJct, t: 24 }); // junction → grid node 24 (55,45)
+  edges.push({ f: warsawJct, t: 8 }); // junction → grid node 8 (90,70)
 
   S.roadNodes = pts;
   S.roadEdges = edges;
@@ -372,6 +392,75 @@ function genMap() {
     S.scene.add(road);
   }
 
+  // === Organic meandering river ===
+  const riverMat = new THREE.MeshPhongMaterial({ color: 0x2a5a8a, transparent: true, opacity: 0.45 });
+  const riverPts = [
+    [-15, 198], [20, 170], [-35, 135], [45, 95], [-10, 60],
+    [30, 25], [-25, -15], [55, -55], [-5, -95],
+    [-40, -130], [15, -165], [-10, -198]
+  ].map(p => new THREE.Vector3(p[0], 0, p[1]));
+  const riverCurve = new THREE.CatmullRomCurve3(riverPts);
+  const segCount = 120;
+  const riverSegs = S.riverSegs = [];
+  for (let i = 0; i < segCount; i++) {
+    const t1 = i/segCount, t2 = (i+1)/segCount;
+    const p1 = riverCurve.getPoint(t1), p2 = riverCurve.getPoint(t2);
+    const dx = p2.x-p1.x, dz = p2.z-p1.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.3) continue;
+    const w = 5 + Math.sin(t1*Math.PI*6)*1.5;
+    const angle = Math.atan2(dx, dz);
+    const water = new THREE.Mesh(new THREE.BoxGeometry(len, 0.1, w), riverMat);
+    water.position.set((p1.x+p2.x)/2, -0.05, (p1.z+p2.z)/2);
+    water.rotation.y = angle;
+    S.scene.add(water);
+    riverSegs.push({ x1: p1.x, z1: p1.z, x2: p2.x, z2: p2.z, w });
+  }
+
+  // Bridge placement at river-road intersections
+  function segIntersect(x1,z1,x2,z2, x3,z3,x4,z4) {
+    const d = (x1-x2)*(z3-z4) - (z1-z2)*(x3-x4);
+    if (Math.abs(d) < 0.0001) return null;
+    const t = ((x1-x3)*(z3-z4) - (z1-z3)*(x3-x4)) / d;
+    const u = ((x1-x3)*(z1-z2) - (z1-z3)*(x1-x2)) / d;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1)
+      return { x: x1 + t*(x2-x1), z: z1 + t*(z2-z1) };
+    return null;
+  }
+  const bridgeMat = new THREE.MeshLambertMaterial({ color: 0x3a3a3a });
+  const placedBridges = [];
+  for (const seg of riverSegs) {
+    for (const e of edges) {
+      const p1 = pts[e.f], p2 = pts[e.t];
+      const hit = segIntersect(seg.x1, seg.z1, seg.x2, seg.z2, p1.x, p1.z, p2.x, p2.z);
+      if (hit) {
+        let dup = false;
+        for (const b of placedBridges) { if (dist(b.x, b.z, hit.x, hit.z) < 5) { dup=true; break; } }
+        if (dup) continue;
+        const roadDx = p2.x-p1.x, roadDz = p2.z-p1.z;
+        const bridge = new THREE.Mesh(new THREE.BoxGeometry(seg.w*2, 0.15, 5), bridgeMat);
+        bridge.position.set(hit.x, 0.08, hit.z);
+        bridge.rotation.y = Math.atan2(roadDx, roadDz);
+        S.scene.add(bridge);
+        placedBridges.push(hit);
+      }
+    }
+  }
+
+  // River proximity check
+  function nearRiver(x,z) {
+    for (const seg of riverSegs) {
+      const dx = seg.x2 - seg.x1, dz = seg.z2 - seg.z1;
+      const len2 = dx*dx + dz*dz;
+      if (len2 < 0.01) continue;
+      let t = ((x - seg.x1)*dx + (z - seg.z1)*dz) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const px = seg.x1 + t*dx, pz = seg.z1 + t*dz;
+      if (Math.hypot(x-px, z-pz) < seg.w + 3) return true;
+    }
+    return false;
+  }
+
   // Place buildings using rejection sampling
   const bMat1 = new THREE.MeshLambertMaterial({ color: 0x9a8c7a });
   const bMat2 = new THREE.MeshLambertMaterial({ color: 0x8a7c6a });
@@ -393,41 +482,110 @@ function genMap() {
   }
 
   const bPositions = [];
-  for (let ox = -H+8; ox < H-8; ox += 7) {
-    for (let oz = -H+8; oz < H-8; oz += 7) {
+  for (let ox = -H+8; ox < H-8; ox += 14) {
+    for (let oz = -H+8; oz < H-8; oz += 14) {
       const x = ox + rand(-2,2), z = oz + rand(-2,2);
       // Skip near HQs
-      if (dist(x,z,S.hqs.nato.x,S.hqs.nato.z) < 28) continue;
-      if (dist(x,z,S.hqs.warsaw.x,S.hqs.warsaw.z) < 28) continue;
+      if (dist(x,z,S.hqs.nato.x,S.hqs.nato.z) < 56) continue;
+      if (dist(x,z,S.hqs.warsaw.x,S.hqs.warsaw.z) < 56) continue;
       // Skip near objectives
       let skip = false;
-      for (const o of objPos) { if (dist(x,z,o.x,o.z) < 22) { skip=true; break; } }
+      for (const o of objPos) { if (dist(x,z,o.x,o.z) < 44) { skip=true; break; } }
       if (skip) continue;
       if (nearRoad(x,z)) continue;
+      if (nearRiver(x,z)) continue;
       // Check overlap with existing buildings
       let overlap = false;
-      for (const bp of bPositions) { if (dist(x,z,bp.x,bp.z) < 6) { overlap=true; break; } }
+      for (const bp of bPositions) { if (dist(x,z,bp.x,bp.z) < 7) { overlap=true; break; } }
       if (overlap) continue;
-      if (Math.random() < 0.35) continue; // sparse
+      if (Math.random() < 0.75) continue; // sparse
 
-      const w = rand(4,10), d = rand(4,10), h = rand(3,14);
-      const bMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, d),
-        bMats[randI(0,3)]
-      );
-      bMesh.position.set(x, h/2, z);
-      bMesh.castShadow = true;
-      bMesh.receiveShadow = true;
-      S.scene.add(bMesh);
+      const w = rand(6,14), d = rand(6,14), h = rand(3,14);
+      const bMat = bMats[randI(0,3)];
+      const roofMat = new THREE.MeshLambertMaterial({ color: randI(0,2)===0 ? 0x664433 : 0x555555 });
+      const shape = Math.random();
+
+      function addBldg(bx, bz, bw, bd, bh) {
+        const col = bMat.color.clone().multiplyScalar(rand(0.85,1.15));
+        const wallMat = new THREE.MeshLambertMaterial({ color: col.getHex() });
+        const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), wallMat);
+        m.position.set(bx, bh/2, bz);
+        m.castShadow = true; m.receiveShadow = true;
+        S.scene.add(m);
+
+        // Windows along the longer side
+        const winMat = new THREE.MeshBasicMaterial({ color: 0x88aacc });
+        const winCount = Math.floor(Math.max(bw, bd) / 3);
+        for (let wi = 0; wi < winCount; wi++) {
+          const wf = (wi+1)/(winCount+1) - 0.5;
+          const wy = rand(0.3, 0.7) * bh;
+          // Front/back windows
+          if (bw > 2) {
+            const wf2 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1, 0.05), winMat);
+            wf2.position.set(wf * bw, wy, bd/2 + 0.03);
+            m.add(wf2);
+            const wb = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1, 0.05), winMat);
+            wb.position.set(wf * bw, wy, -bd/2 - 0.03);
+            m.add(wb);
+          }
+          // Left/right windows
+          if (bd > 2) {
+            const wl = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1, 0.8), winMat);
+            wl.position.set(-bw/2 - 0.03, wy, wf * bd);
+            m.add(wl);
+            const wr = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1, 0.8), winMat);
+            wr.position.set(bw/2 + 0.03, wy, wf * bd);
+            m.add(wr);
+          }
+        }
+
+        // Roof — peaked or flat
+        const wantPeak = bw > 3 && bh > 3 && Math.random() < 0.4;
+        if (wantPeak) {
+          const peak = bh * (0.3 + rand(0.1, 0.3));
+          const triShape = new THREE.Shape();
+          triShape.moveTo(-bw/2, 0);
+          triShape.lineTo(0, peak);
+          triShape.lineTo(bw/2, 0);
+          triShape.lineTo(-bw/2, 0);
+          const extrude = { depth: bd, bevelEnabled: false };
+          const roofGeo = new THREE.ExtrudeGeometry(triShape, extrude);
+          const roofMesh = new THREE.Mesh(roofGeo, roofMat);
+          roofMesh.position.set(bx, bh, bz - bd/2);
+          roofMesh.castShadow = true; roofMesh.receiveShadow = true;
+          S.scene.add(roofMesh);
+        } else {
+          const r = new THREE.Mesh(new THREE.BoxGeometry(bw+0.5, 0.3, bd+0.5), roofMat);
+          r.position.set(bx, bh, bz);
+          r.castShadow = true;
+          S.scene.add(r);
+        }
+      }
+
+      if (shape < 0.40) {
+        // L-shape
+        addBldg(x - w*0.12, z, w*0.7, d*0.6, h);
+        addBldg(x + w*0.18, z + d*0.2, w*0.5, d*0.6, h);
+      } else if (shape < 0.65) {
+        // U-shape / courtyard
+        const thin = 1.5;
+        const iw = w - thin*2, id = d - thin*2;
+        if (iw > 2 && id > 2) {
+          addBldg(x, z - d*0.35 + thin*0.5, w, thin, h);
+          addBldg(x - w*0.5 + thin*0.5, z, thin, d, h);
+          addBldg(x + w*0.5 - thin*0.5, z, thin, d, h);
+        } else {
+          addBldg(x, z, w, d, h);
+        }
+      } else if (shape < 0.85) {
+        // T-shape
+        addBldg(x, z - d*0.15, w*0.7, d*0.4, h);
+        addBldg(x, z + d*0.15, w*0.4, d*0.7, h);
+      } else {
+        // Simple box
+        addBldg(x, z, w, d, h);
+      }
       bPositions.push({ x, z, w, d, h });
-
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(w+0.3, 0.2, d+0.3),
-        new THREE.MeshLambertMaterial({ color: 0x555555 })
-      );
-      roof.position.set(x, h, z);
-      roof.castShadow = true;
-      S.scene.add(roof);
     }
   }
   S.buildings = bPositions;
@@ -437,12 +595,13 @@ function genMap() {
   const leafMat = new THREE.MeshLambertMaterial({ color: 0x3a7a3a });
   const treePositions = [];
   for (let ci = 0; ci < 55; ci++) {
-    const cx = rand(-H+15, H-15), cz = rand(-H+15, H-15);
+    const cx = rand(-H+25, H-25), cz = rand(-H+25, H-25);
     if (nearRoad(cx, cz)) continue;
-    if (dist(cx, cz, S.hqs.nato.x, S.hqs.nato.z) < 30) continue;
-    if (dist(cx, cz, S.hqs.warsaw.x, S.hqs.warsaw.z) < 30) continue;
+    if (nearRiver(cx, cz)) continue;
+    if (dist(cx, cz, S.hqs.nato.x, S.hqs.nato.z) < 60) continue;
+    if (dist(cx, cz, S.hqs.warsaw.x, S.hqs.warsaw.z) < 60) continue;
     let skip = false;
-    for (const o of objPos) { if (dist(cx, cz, o.x, o.z) < 25) { skip=true; break; } }
+    for (const o of objPos) { if (dist(cx, cz, o.x, o.z) < 50) { skip=true; break; } }
     if (skip) continue;
     let inCluster = false;
     for (const tp of treePositions) { if (dist(cx, cz, tp.x, tp.z) < 20) { inCluster=true; break; } }
@@ -450,8 +609,9 @@ function genMap() {
     const count = randI(2, 4);
     for (let ti = 0; ti < count; ti++) {
       const x = cx + rand(-6, 6), z = cz + rand(-6, 6);
-      if (Math.abs(x) > H-8 || Math.abs(z) > H-8) continue;
+      if (Math.abs(x) > H-12 || Math.abs(z) > H-12) continue;
       if (nearRoad(x, z)) continue;
+      if (nearRiver(x, z)) continue;
       let blocked = false;
       for (const bp of bPositions) { if (dist(x, z, bp.x, bp.z) < 7) { blocked=true; break; } }
       if (blocked) continue;
@@ -622,17 +782,62 @@ function createUnitMesh(type, team) {
     barrel.position.set(0, 2.5, 3);
     group.add(barrel);
   } else {
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(2, 2.5, 3, 8), new THREE.MeshLambertMaterial({ color: col }));
-    body.position.y = 1.5;
+    const bodyW = type === 'scout' ? 1.5 : type === 'commander' ? 2.5 : 2;
+    const bodyH = type === 'commander' ? 3.5 : 3;
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(bodyW, bodyW+0.5, bodyH, 8), new THREE.MeshLambertMaterial({ color: col }));
+    body.position.y = bodyH/2;
     group.add(body);
     const head = new THREE.Mesh(new THREE.SphereGeometry(1, 6, 5), new THREE.MeshLambertMaterial({ color: 0xccbbaa }));
-    head.position.y = 3.2;
+    head.position.y = bodyH + 0.2;
     group.add(head);
     if (type === 'rpg') {
       const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 3, 6), new THREE.MeshLambertMaterial({ color: 0x555555 }));
       tube.rotation.x = Math.PI/2;
       tube.position.set(0.8, 1.8, 0);
       group.add(tube);
+    } else if (type === 'sniper') {
+      const rifle = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 4, 5), new THREE.MeshLambertMaterial({ color: 0x444444 }));
+      rifle.rotation.x = Math.PI/2;
+      rifle.position.set(1.2, 1.8, 0);
+      group.add(rifle);
+      // scope
+      const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.6, 5), new THREE.MeshLambertMaterial({ color: 0x666666 }));
+      scope.position.set(1.2, 2.2, 0);
+      group.add(scope);
+    } else if (type === 'mg') {
+      const gun = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 2), new THREE.MeshLambertMaterial({ color: 0x444444 }));
+      gun.position.set(1, 1.6, 0.5);
+      group.add(gun);
+      const ammo = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.6), new THREE.MeshLambertMaterial({ color: 0x555533 }));
+      ammo.position.set(1, 2, 0);
+      group.add(ammo);
+    } else if (type === 'radio') {
+      const radio = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 0.8), new THREE.MeshLambertMaterial({ color: 0x335533 }));
+      radio.position.set(-1, 1.8, 0);
+      group.add(radio);
+      const ant1 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 2, 3), new THREE.MeshLambertMaterial({ color: 0x888888 }));
+      ant1.position.set(-0.8, 3, 0);
+      group.add(ant1);
+      const ant2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.8, 3), new THREE.MeshLambertMaterial({ color: 0x888888 }));
+      ant2.position.set(-1.2, 2.8, 0);
+      ant2.rotation.z = 0.3;
+      group.add(ant2);
+    } else if (type === 'commander') {
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(0.8, 0.6, 5), new THREE.MeshLambertMaterial({ color: 0xccbbaa }));
+      peak.position.set(0, 4, -0.8);
+      peak.rotation.x = 0.3;
+      group.add(peak);
+      const star = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.1), new THREE.MeshLambertMaterial({ color: 0xffdd00 }));
+      star.position.set(0, 4.2, -0.5);
+      group.add(star);
+    } else if (type === 'engineer') {
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1, 0.6), new THREE.MeshLambertMaterial({ color: 0x666655 }));
+      pack.position.set(-1, 1.6, 0);
+      group.add(pack);
+      const wrench = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, 0.8, 4), new THREE.MeshLambertMaterial({ color: 0x888888 }));
+      wrench.position.set(1.2, 1.3, 0.5);
+      wrench.rotation.x = 0.5;
+      group.add(wrench);
     }
   }
 
@@ -670,6 +875,8 @@ function spawnUnit(type, team, x, z) {
     val: cfg.val, alive: true, mesh,
     atkCd: 0, path, pathIdx: 0,
     target, heal: cfg.heal || 0,
+    cpBonus: cfg.cpBonus || 0, buffAura: cfg.buffAura || 0, repair: cfg.repair || 0,
+    kills: 0, rank: 0,
     spawnFlash: 1.0,
   };
   S.units.push(unit);
@@ -707,22 +914,50 @@ function updateUnits(dt) {
       }
     }
 
+    // Commander buff aura
+    // Rank stat multiplier (Private=0, Corporal=1, Sergeant=2, Lieutenant=3, Captain=4)
+    const rankDmg = 1 + u.rank * 0.1;
+    const rankSpd = 1 + (u.rank >= 2 ? (u.rank-1) * 0.05 : 0);
+    const rankRange = 1 + (u.rank >= 3 ? (u.rank-2) * 0.05 : 0);
+    let buffDmg = 1, buffSpd = 1;
+    if (u.team) {
+      for (const ally of S.units) {
+        if (ally.team === u.team && ally.alive && ally.buffAura > 0 && dist(u.x,u.z,ally.x,ally.z) < ally.buffAura) {
+          buffDmg = 1.25; buffSpd = 1.15; break;
+        }
+      }
+    }
+
+    const effDmg = u.dmg * buffDmg * rankDmg;
+    const effSpd = u.spd * buffSpd * rankSpd;
+    const effRange = u.range * rankRange;
+
     // Find nearest enemy in range
     let enemy = null, ed = Infinity;
     for (const o of S.units) {
       if (o.team === u.team || !o.alive) continue;
       const d = dist(u.x, u.z, o.x, o.z);
-      if (d < u.range && d < ed) { ed = d; enemy = o; }
+      if (d < effRange && d < ed) { ed = d; enemy = o; }
     }
 
     if (enemy && u.atkCd <= 0) {
-      enemy.hp -= u.dmg;
-      u.atkCd = 1/u.rate;
+      enemy.hp -= effDmg;
+      u.atkCd = 1/(u.rate||0.001);
       spawnProj(u.x, u.z, enemy);
       if (enemy.hp <= 0) {
         enemy.alive = false;
         S.scene.remove(enemy.mesh);
         S.econ.tickets[enemy.team] = Math.max(0, S.econ.tickets[enemy.team] - enemy.val);
+        u.kills++;
+        const newRank = u.kills >= 25 ? 4 : u.kills >= 15 ? 3 : u.kills >= 7 ? 2 : u.kills >= 3 ? 1 : 0;
+        if (newRank > u.rank) {
+          u.rank = newRank;
+          // Add rank star above unit
+          const star = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.2, 0.8), new THREE.MeshLambertMaterial({ color: 0xffdd00 }));
+          star.position.set(0, 6.5 + newRank * 0.6, 0);
+          star.name = 'rank';
+          u.mesh.add(star);
+        }
       }
     }
 
@@ -733,7 +968,7 @@ function updateUnits(dt) {
       if (d < 1.5) {
         u.pathIdx++;
       } else {
-        const step = u.spd * dt;
+        const step = effSpd * dt;
         u.x += (wp.x - u.x) / d * step;
         u.z += (wp.z - u.z) / d * step;
       }
@@ -741,7 +976,7 @@ function updateUnits(dt) {
       // Direct movement if no path
       const d = dist(u.x, u.z, u.target.x, u.target.z);
       if (d > 2) {
-        const step = u.spd * dt;
+        const step = effSpd * dt;
         u.x += (u.target.x - u.x) / d * step;
         u.z += (u.target.z - u.z) / d * step;
       }
@@ -770,6 +1005,15 @@ function updateUnits(dt) {
       for (const ally of S.units) {
         if (ally.team === u.team && ally.alive && ally.hp < ally.maxHp && dist(u.x,u.z,ally.x,ally.z) < 15) {
           ally.hp = Math.min(ally.maxHp, ally.hp + u.heal * dt);
+        }
+      }
+    }
+
+    // Engineer repair (vehicles)
+    if (u.repair > 0 && u.alive) {
+      for (const ally of S.units) {
+        if (ally.team === u.team && ally.alive && ally.hp < ally.maxHp && dist(u.x,u.z,ally.x,ally.z) < 18) {
+          ally.hp = Math.min(ally.maxHp, ally.hp + u.repair * dt);
         }
       }
     }
@@ -864,11 +1108,14 @@ function updateEconomy(dt) {
   // CP generation
   const natoObj = S.objectives.filter(o => o.team === 'nato').length;
   const warsawObj = S.objectives.filter(o => o.team === 'warsaw').length;
+  // Radio Op CP bonus
+  const natoRadio = S.units.filter(u => u.team === 'nato' && u.alive && u.cpBonus).reduce((s,u) => s+u.cpBonus, 0);
+  const warsawRadio = S.units.filter(u => u.team === 'warsaw' && u.alive && u.cpBonus).reduce((s,u) => s+u.cpBonus, 0);
   // Player (NATO) gains CP
-  S.econ.cp += (CFG.CP_BASE + natoObj * CFG.CP_OBJ) * dt;
+  S.econ.cp += (CFG.CP_BASE + natoObj * CFG.CP_OBJ + natoRadio) * dt;
   // Enemy AI gains CP separately
   if (!S.aiCp) S.aiCp = CFG.START_CP;
-  S.aiCp += (CFG.CP_BASE + warsawObj * CFG.CP_OBJ) * dt;
+  S.aiCp += (CFG.CP_BASE + warsawObj * CFG.CP_OBJ + warsawRadio) * dt;
 
   // Ticket drain (majority holder)
   if (natoObj >= 3) S.econ.tickets.warsaw = Math.max(0, S.econ.tickets.warsaw - CFG.DRAIN * dt);
@@ -909,17 +1156,13 @@ function updateAI(dt) {
   const affordable = types.filter(t => CFG.UNITS[t].cost <= cp);
   if (affordable.length === 0) return;
 
-  // Prefer tanks if enough CP, otherwise mix
-  let chosen;
-  if (cp >= CFG.UNITS.tank.cost && Math.random() < 0.4) {
-    chosen = 'tank';
-  } else if (cp >= CFG.UNITS.rpg.cost && Math.random() < 0.3) {
-    chosen = 'rpg';
-  } else if (cp >= CFG.UNITS.medic.cost && Math.random() < 0.3) {
-    chosen = 'medic';
-  } else {
-    chosen = 'rifleman';
-  }
+  // Weighted random selection from affordable units
+  const weights = { rifleman:20, scout:15, engineer:10, medic:15, rpg:15, mg:10, radio:5, sniper:5, tank:5, commander:5 };
+  let totalW = 0;
+  for (const t of affordable) totalW += (weights[t] || 5);
+  let r = Math.random() * totalW;
+  let chosen = affordable[0];
+  for (const t of affordable) { r -= (weights[t] || 5); if (r <= 0) { chosen = t; break; } }
 
   const cfg = CFG.UNITS[chosen];
   if (cp < cfg.cost) { chosen = 'rifleman'; if (CFG.UNITS.rifleman.cost > cp) return; }
@@ -1019,8 +1262,8 @@ function updateCamera(dt) {
   let dx = 0, dz = 0;
   if (keys['w']||keys['W']) dz += 1;
   if (keys['s']||keys['S']) dz -= 1;
-  if (keys['a']||keys['A']) dx -= 1;
-  if (keys['d']||keys['D']) dx += 1;
+  if (keys['a']||keys['A']) dx += 1;
+  if (keys['d']||keys['D']) dx -= 1;
 
   const panSpd = c.zoom * 0.8;
   if (dx || dz) {
@@ -1030,8 +1273,8 @@ function updateCamera(dt) {
   }
 
   const H = CFG.MAP/2;
-  c.x = clamp(c.x, -H+20, H-20);
-  c.z = clamp(c.z, -H+20, H-20);
+  c.x = clamp(c.x, -H+40, H-40);
+  c.z = clamp(c.z, -H+40, H-40);
 
   S.cam.position.set(c.x, 200, c.z);
   S.cam.lookAt(c.x, 0, c.z);
@@ -1045,11 +1288,28 @@ function updateMinimap() {
   const ctx = canvas.getContext('2d');
   const w = canvas.width, h = canvas.height;
   const H = CFG.MAP/2;
-  const mx = x => (x + H) / CFG.MAP * w;
+  const mx = x => (1 - (x + H) / CFG.MAP) * w;
   const my = z => (1 - (z + H) / CFG.MAP) * h;
 
   ctx.fillStyle = '#1a1a1a';
   ctx.fillRect(0, 0, w, h);
+
+  // Draw river
+  if (S.riverSegs) {
+    ctx.fillStyle = '#1a3a5a';
+    for (const seg of S.riverSegs) {
+      const dx = seg.x2 - seg.x1, dz = seg.z2 - seg.z1;
+      const len = Math.hypot(dx, dz);
+      const cx = (seg.x1+seg.x2)/2, cz = (seg.z1+seg.z2)/2;
+      const angle = Math.atan2(dz, dx);
+      ctx.save();
+      ctx.translate(mx(cx), my(cz));
+      ctx.rotate(angle);
+      ctx.fillRect(-len/CFG.MAP*w/2, -seg.w/CFG.MAP*h/2, len/CFG.MAP*w, seg.w/CFG.MAP*h);
+      ctx.restore();
+      // Bridge markers
+    }
+  }
 
   ctx.fillStyle = '#444';
   for (const b of S.buildings) {
@@ -1090,13 +1350,13 @@ function updateMinimap() {
   ctx.lineWidth = 1;
   const vw = S.camCtrl.zoom*2*as / CFG.MAP * w;
   const vh = S.camCtrl.zoom*2 / CFG.MAP * h;
-  ctx.strokeRect(mx(S.camCtrl.x - S.camCtrl.zoom*as), my(S.camCtrl.z + S.camCtrl.zoom), vw, vh);
+  ctx.strokeRect(mx(S.camCtrl.x + S.camCtrl.zoom*as), my(S.camCtrl.z + S.camCtrl.zoom), vw, vh);
 
   canvas.onclick = (e) => {
     const rect = canvas.getBoundingClientRect();
     const mxr = (e.clientX - rect.left) / rect.width;
     const myr = (e.clientY - rect.top) / rect.height;
-    S.camCtrl.x = (mxr * CFG.MAP - H);
+    S.camCtrl.x = (H - mxr * CFG.MAP);
     S.camCtrl.z = (H - myr * CFG.MAP);
   };
 }
@@ -1118,7 +1378,49 @@ function screenToWorld(clientX, clientY) {
   return pt;
 }
 
+// ═══════════════════════════════════════════════════════════// ═══════════════════════════════════════════════════════════
+// TOOLTIP
 // ═══════════════════════════════════════════════════════════
+function updateTooltip(cx, cy) {
+  var el = document.getElementById('unit-tooltip');
+  if (!el) return;
+  var alive = S.units.filter(function(u) { return u.alive; });
+  var meshes = alive.map(function(u) { return u.mesh; });
+  var rect = S.rdr.domElement.getBoundingClientRect();
+  _mouse.x = ((cx - rect.left) / rect.width) * 2 - 1;
+  _mouse.y = -((cy - rect.top) / rect.height) * 2 + 1;
+  _raycaster.setFromCamera(_mouse, S.cam);
+  var hits = _raycaster.intersectObjects(meshes, true);
+  if (hits.length > 0) {
+    var hitObj = hits[0].object;
+    var unit = null;
+    while (hitObj) {
+      unit = alive.find(function(u) { return u.mesh === hitObj; });
+      if (unit) break;
+      hitObj = hitObj.parent;
+    }
+    if (!unit) { el.classList.remove('visible'); return; }
+    var rankNames = ['Pvt','Cpl','Sgt','Lt','Capt'];
+    var teamName = unit.team === 'nato' ? 'NATO' : 'WP';
+    var cfg = CFG.UNITS[unit.type];
+    var hpPct = (unit.hp/unit.maxHp*100).toFixed(0);
+    var hpCol = hpPct > 50 ? '#44cc44' : hpPct > 25 ? '#cccc44' : '#cc4444';
+    var icons = { rifleman:'🔫', medic:'⚕', rpg:'💥', tank:'⬛', sniper:'🎯', mg:'⚙', radio:'📡', commander:'⭐', engineer:'🔧', scout:'👁' };
+    var icon = icons[unit.type] || '?';
+    var teamCol = unit.team==='nato' ? '#5B9BD5' : '#E74C3C';
+    var html = '<div class="tt-name" style="color:'+teamCol+'">'+icon+' '+cfg.label+' <span style="color:#888;font-size:10px;">['+teamName+']</span></div>';
+    if (unit.rank > 0) html += '<div class="tt-rank">⭐ '+rankNames[Math.min(unit.rank,4)]+'</div>';
+    html += '<div class="tt-hp">HP: '+hpPct+'%<div class="tt-hp-bar-bg"><div class="tt-hp-bar" style="width:'+hpPct+'%;background:'+hpCol+'"></div></div></div>';
+    html += '<div class="tt-stats">'+unit.kills+' kills | DMG '+unit.dmg+' | RNG '+unit.range+' | SPD '+unit.spd+'</div>';
+    el.innerHTML = html;
+    el.style.left = Math.min(cx + 15, innerWidth - 160) + 'px';
+    el.style.top = Math.min(cy + 15, innerHeight - 100) + 'px';
+    el.classList.add('visible');
+  } else {
+    el.classList.remove('visible');
+  }
+}
+
 // EVENTS
 // ═══════════════════════════════════════════════════════════
 function initEvents() {
@@ -1149,6 +1451,8 @@ function initEvents() {
     const pt = screenToWorld(e.clientX, e.clientY);
     S.mouse.wx = pt.x;
     S.mouse.wz = pt.z;
+    // Unit hover tooltip
+    try { updateTooltip(e.clientX, e.clientY); } catch(e) {}
   });
 
   addEventListener('mouseup', e => {
@@ -1157,7 +1461,7 @@ function initEvents() {
 
   S.rdr.domElement.addEventListener('wheel', e => {
     e.preventDefault();
-    S.camCtrl.zoom = clamp(S.camCtrl.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 25, 160);
+    S.camCtrl.zoom = clamp(S.camCtrl.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 30, 320);
     onResize();
   }, { passive: false });
 
@@ -1332,14 +1636,14 @@ function init() {
   document.getElementById('restart-btn').addEventListener('click', resetGame);
 
   // Seed initial units for both teams
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) {
     const u = spawnUnit('rifleman', 'nato', S.hqs.nato.x+rand(-8,8), S.hqs.nato.z+rand(-8,8));
     const tgt = findTarget('nato', u.x, u.z);
     u.target = tgt;
     u.path = calcPath(u.x, u.z, tgt.x, tgt.z);
     u.pathIdx = 0;
   }
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) {
     const u = spawnUnit('rifleman', 'warsaw', S.hqs.warsaw.x+rand(-8,8), S.hqs.warsaw.z+rand(-8,8));
     const tgt = findTarget('warsaw', u.x, u.z);
     u.target = tgt;
