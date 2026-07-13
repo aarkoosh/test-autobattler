@@ -244,6 +244,22 @@ function rand(a,b) { return a+Math.random()*(b-a); }
 function randI(a,b) { return Math.floor(rand(a,b+1)); }
 function clamp(v,mn,mx) { return Math.max(mn,Math.min(mx,v)); }
 
+function disposeMesh(obj) {
+  obj.traverse(c => {
+    if (c.isMesh) {
+      c.geometry.dispose();
+      if (Array.isArray(c.material)) c.material.forEach(m => m.dispose());
+      else c.material.dispose();
+    }
+  });
+}
+
+const _sharedSphereGeo = new THREE.SphereGeometry(0.2, 6);
+const _headGeo = new THREE.SphereGeometry(1, 6, 5);
+const _ringGeo = new THREE.RingGeometry(2, 3.5, 24);
+const _hpBgMat = new THREE.MeshBasicMaterial({ color: 0x222222 });
+const _vec = new THREE.Vector3();
+
 // ═══════════════════════════════════════════════════════════
 // THREE.JS SETUP
 // ═══════════════════════════════════════════════════════════
@@ -467,6 +483,15 @@ function genMap() {
   const bMat3 = new THREE.MeshLambertMaterial({ color: 0xa89888 });
   const bMat4 = new THREE.MeshLambertMaterial({ color: 0x7a8a7a });
   const bMats = [bMat1, bMat2, bMat3, bMat4];
+  const wallPool = [];
+  for (const bm of bMats) {
+    for (let vi = 0; vi < 4; vi++) {
+      wallPool.push(new THREE.MeshLambertMaterial({ color: bm.color.clone().multiplyScalar(rand(0.85,1.15)).getHex() }));
+    }
+  }
+  const winMat = new THREE.MeshBasicMaterial({ color: 0x88aacc });
+  const roofMat1 = new THREE.MeshLambertMaterial({ color: 0x664433 });
+  const roofMat2 = new THREE.MeshLambertMaterial({ color: 0x555555 });
 
   // Pre-compute road proximity
   function nearRoad(x,z) {
@@ -502,19 +527,17 @@ function genMap() {
 
       const w = rand(6,14), d = rand(6,14), h = rand(3,14);
       const bMat = bMats[randI(0,3)];
-      const roofMat = new THREE.MeshLambertMaterial({ color: randI(0,2)===0 ? 0x664433 : 0x555555 });
+      const roofMat = randI(0,2)===0 ? roofMat1 : roofMat2;
       const shape = Math.random();
 
       function addBldg(bx, bz, bw, bd, bh) {
-        const col = bMat.color.clone().multiplyScalar(rand(0.85,1.15));
-        const wallMat = new THREE.MeshLambertMaterial({ color: col.getHex() });
+        const wallMat = wallPool[randI(0, wallPool.length-1)];
         const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), wallMat);
         m.position.set(bx, bh/2, bz);
         m.castShadow = true; m.receiveShadow = true;
         S.scene.add(m);
 
         // Windows along the longer side
-        const winMat = new THREE.MeshBasicMaterial({ color: 0x88aacc });
         const winCount = Math.floor(Math.max(bw, bd) / 3);
         for (let wi = 0; wi < winCount; wi++) {
           const wf = (wi+1)/(winCount+1) - 0.5;
@@ -593,6 +616,13 @@ function genMap() {
   // Trees in clustered groups
   const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5a4a3a });
   const leafMat = new THREE.MeshLambertMaterial({ color: 0x3a7a3a });
+  const tmpDummy = new THREE.Object3D();
+  const treeVariants = [
+    { trunk: new THREE.CylinderGeometry(0.25, 0.35, 1.5, 5), leaf: new THREE.SphereGeometry(1.2, 6, 6), leafY: 2.2 },
+    { trunk: new THREE.CylinderGeometry(0.3, 0.4, 1.8, 5), leaf: new THREE.SphereGeometry(2.0, 6, 6), leafY: 3.0 },
+    { trunk: new THREE.CylinderGeometry(0.35, 0.5, 2.2, 5), leaf: new THREE.SphereGeometry(2.8, 6, 6), leafY: 3.8 },
+  ];
+  const treeInstances = [[], [], []];
   const treePositions = [];
   for (let ci = 0; ci < 55; ci++) {
     const cx = rand(-H+25, H-25), cz = rand(-H+25, H-25);
@@ -615,14 +645,33 @@ function genMap() {
       let blocked = false;
       for (const bp of bPositions) { if (dist(x, z, bp.x, bp.z) < 7) { blocked=true; break; } }
       if (blocked) continue;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 1.8, 5), trunkMat);
-      trunk.position.set(x, 0.9, z);
-      S.scene.add(trunk);
-      const leaf = new THREE.Mesh(new THREE.SphereGeometry(rand(1.2, 2.8), 6, 6), leafMat);
-      leaf.position.set(x, rand(2.2, 3.8), z);
-      S.scene.add(leaf);
+      const vi = randI(0, 2);
+      const v = treeVariants[vi];
+      treeInstances[vi].push({ x, z, leafY: v.leafY });
       treePositions.push({ x, z });
     }
+  }
+  for (let vi = 0; vi < treeVariants.length; vi++) {
+    const inst = treeInstances[vi];
+    if (inst.length === 0) continue;
+    const v = treeVariants[vi];
+    const trunkMesh = new THREE.InstancedMesh(v.trunk, trunkMat, inst.length);
+    const leafMesh = new THREE.InstancedMesh(v.leaf, leafMat, inst.length);
+    trunkMesh.receiveShadow = true;
+    leafMesh.castShadow = true;
+    for (let i = 0; i < inst.length; i++) {
+      const p = inst[i];
+      tmpDummy.position.set(p.x, 0.9, p.z);
+      tmpDummy.updateMatrix();
+      trunkMesh.setMatrixAt(i, tmpDummy.matrix);
+      tmpDummy.position.set(p.x, p.leafY, p.z);
+      tmpDummy.updateMatrix();
+      leafMesh.setMatrixAt(i, tmpDummy.matrix);
+    }
+    trunkMesh.instanceMatrix.needsUpdate = true;
+    leafMesh.instanceMatrix.needsUpdate = true;
+    S.scene.add(trunkMesh);
+    S.scene.add(leafMesh);
   }
   S.trees = treePositions;
 
@@ -787,7 +836,7 @@ function createUnitMesh(type, team) {
     const body = new THREE.Mesh(new THREE.CylinderGeometry(bodyW, bodyW+0.5, bodyH, 8), new THREE.MeshLambertMaterial({ color: col }));
     body.position.y = bodyH/2;
     group.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(1, 6, 5), new THREE.MeshLambertMaterial({ color: 0xccbbaa }));
+    const head = new THREE.Mesh(_headGeo, new THREE.MeshLambertMaterial({ color: 0xccbbaa }));
     head.position.y = bodyH + 0.2;
     group.add(head);
     if (type === 'rpg') {
@@ -842,7 +891,7 @@ function createUnitMesh(type, team) {
   }
 
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(2, 3.5, 24),
+    _ringGeo,
     new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
   );
   ring.rotation.x = -Math.PI/2;
@@ -858,7 +907,7 @@ function spawnUnit(type, team, x, z) {
   mesh.position.set(x, 0, z);
   S.scene.add(mesh);
 
-  const hpBg = new THREE.Mesh(new THREE.BoxGeometry(4, 0.3, 0.5), new THREE.MeshBasicMaterial({ color: 0x222222 }));
+  const hpBg = new THREE.Mesh(new THREE.BoxGeometry(4, 0.3, 0.5), _hpBgMat);
   hpBg.position.set(0, 5.5, 0);
   mesh.add(hpBg);
   const hpFill = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.2, 0.4), new THREE.MeshBasicMaterial({ color: 0x44cc44 }));
@@ -877,7 +926,6 @@ function spawnUnit(type, team, x, z) {
     target, heal: cfg.heal || 0,
     cpBonus: cfg.cpBonus || 0, buffAura: cfg.buffAura || 0, repair: cfg.repair || 0,
     kills: 0, rank: 0,
-    spawnFlash: 1.0,
   };
   S.units.push(unit);
   return unit;
@@ -901,7 +949,6 @@ function findTarget(team, fromX, fromZ) {
 function updateUnits(dt) {
   for (const u of S.units) {
     if (!u.alive) continue;
-    if (u.spawnFlash > 0) u.spawnFlash -= dt;
     u.atkCd = Math.max(0, u.atkCd - dt);
 
     // Re-evaluate target if current one is captured
@@ -946,6 +993,7 @@ function updateUnits(dt) {
       spawnProj(u.x, u.z, enemy);
       if (enemy.hp <= 0) {
         enemy.alive = false;
+        disposeMesh(enemy.mesh);
         S.scene.remove(enemy.mesh);
         S.econ.tickets[enemy.team] = Math.max(0, S.econ.tickets[enemy.team] - enemy.val);
         u.kills++;
@@ -1025,7 +1073,7 @@ function updateUnits(dt) {
 // PROJECTILES
 // ═══════════════════════════════════════════════════════════
 function spawnProj(fromX, fromZ, target) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(0.2, 6), new THREE.MeshBasicMaterial({ color: 0xffff88 }));
+  const m = new THREE.Mesh(_sharedSphereGeo, new THREE.MeshBasicMaterial({ color: 0xffff88 }));
   m.position.set(fromX, 1, fromZ);
   S.scene.add(m);
   S.projs.push({ mesh: m, fromX, fromZ, target, t: 0, dur: 0.3 });
@@ -1040,7 +1088,7 @@ function updateProjs(dt) {
       lerp(1, 0.5, t) + Math.sin(t * Math.PI) * 0.5,
       lerp(p.fromZ, p.target.z, t)
     );
-    if (t >= 1) { S.scene.remove(p.mesh); p.dead = true; }
+    if (t >= 1) { disposeMesh(p.mesh); S.scene.remove(p.mesh); p.dead = true; }
   }
   S.projs = S.projs.filter(p => !p.dead);
 }
@@ -1382,33 +1430,33 @@ function screenToWorld(clientX, clientY) {
 // TOOLTIP
 // ═══════════════════════════════════════════════════════════
 function updateTooltip(cx, cy) {
-  var el = document.getElementById('unit-tooltip');
+  const el = document.getElementById('unit-tooltip');
   if (!el) return;
-  var alive = S.units.filter(function(u) { return u.alive; });
-  var meshes = alive.map(function(u) { return u.mesh; });
-  var rect = S.rdr.domElement.getBoundingClientRect();
+  const alive = S.units.filter(u => u.alive);
+  const meshes = alive.map(u => u.mesh);
+  const rect = S.rdr.domElement.getBoundingClientRect();
   _mouse.x = ((cx - rect.left) / rect.width) * 2 - 1;
   _mouse.y = -((cy - rect.top) / rect.height) * 2 + 1;
   _raycaster.setFromCamera(_mouse, S.cam);
-  var hits = _raycaster.intersectObjects(meshes, true);
+  const hits = _raycaster.intersectObjects(meshes, true);
   if (hits.length > 0) {
-    var hitObj = hits[0].object;
-    var unit = null;
+    let hitObj = hits[0].object;
+    let unit = null;
     while (hitObj) {
-      unit = alive.find(function(u) { return u.mesh === hitObj; });
+      unit = alive.find(u => u.mesh === hitObj);
       if (unit) break;
       hitObj = hitObj.parent;
     }
     if (!unit) { el.classList.remove('visible'); return; }
-    var rankNames = ['Pvt','Cpl','Sgt','Lt','Capt'];
-    var teamName = unit.team === 'nato' ? 'NATO' : 'WP';
-    var cfg = CFG.UNITS[unit.type];
-    var hpPct = (unit.hp/unit.maxHp*100).toFixed(0);
-    var hpCol = hpPct > 50 ? '#44cc44' : hpPct > 25 ? '#cccc44' : '#cc4444';
-    var icons = { rifleman:'🔫', medic:'⚕', rpg:'💥', tank:'⬛', sniper:'🎯', mg:'⚙', radio:'📡', commander:'⭐', engineer:'🔧', scout:'👁' };
-    var icon = icons[unit.type] || '?';
-    var teamCol = unit.team==='nato' ? '#5B9BD5' : '#E74C3C';
-    var html = '<div class="tt-name" style="color:'+teamCol+'">'+icon+' '+cfg.label+' <span style="color:#888;font-size:10px;">['+teamName+']</span></div>';
+    const rankNames = ['Pvt','Cpl','Sgt','Lt','Capt'];
+    const teamName = unit.team === 'nato' ? 'NATO' : 'WP';
+    const cfg = CFG.UNITS[unit.type];
+    const hpPct = (unit.hp/unit.maxHp*100).toFixed(0);
+    const hpCol = hpPct > 50 ? '#44cc44' : hpPct > 25 ? '#cccc44' : '#cc4444';
+    const icons = { rifleman:'🔫', medic:'⚕', rpg:'💥', tank:'⬛', sniper:'🎯', mg:'⚙', radio:'📡', commander:'⭐', engineer:'🔧', scout:'👁' };
+    const icon = icons[unit.type] || '?';
+    const teamCol = unit.team==='nato' ? '#5B9BD5' : '#E74C3C';
+    let html = '<div class="tt-name" style="color:'+teamCol+'">'+icon+' '+cfg.label+' <span style="color:#888;font-size:10px;">['+teamName+']</span></div>';
     if (unit.rank > 0) html += '<div class="tt-rank">⭐ '+rankNames[Math.min(unit.rank,4)]+'</div>';
     html += '<div class="tt-hp">HP: '+hpPct+'%<div class="tt-hp-bar-bg"><div class="tt-hp-bar" style="width:'+hpPct+'%;background:'+hpCol+'"></div></div></div>';
     html += '<div class="tt-stats">'+unit.kills+' kills | DMG '+unit.dmg+' | RNG '+unit.range+' | SPD '+unit.spd+'</div>';
@@ -1452,7 +1500,7 @@ function initEvents() {
     S.mouse.wx = pt.x;
     S.mouse.wz = pt.z;
     // Unit hover tooltip
-    try { updateTooltip(e.clientX, e.clientY); } catch(e) {}
+    try { updateTooltip(e.clientX, e.clientY); } catch(_) {}
   });
 
   addEventListener('mouseup', e => {
@@ -1498,29 +1546,37 @@ function initEvents() {
 // GHOST UNIT (placement preview)
 // ═══════════════════════════════════════════════════════════
 function updateGhost() {
-  if (S.ui.ghost) {
-    S.scene.remove(S.ui.ghost);
-    S.ui.ghost = null;
+  if (!S.ui.placing) {
+    if (S.ui.ghost) {
+      S.scene.remove(S.ui.ghost);
+      S.ui.ghost = null;
+    }
+    return;
   }
-  if (!S.ui.placing) return;
 
   const type = S.ui.placing;
   const team = 'nato';
-  const mesh = createUnitMesh(type, team);
-  // Make transparent
-  mesh.traverse(c => { if (c.isMesh) { c.material = c.material.clone(); c.material.transparent = true; c.material.opacity = 0.5; } });
   const sp = findValidSpawn(S.mouse.wx, S.mouse.wz, team);
   const valid = !!sp;
 
-  mesh.position.set(S.mouse.wx, 0, S.mouse.wz);
-  // Tint based on validity
-  mesh.traverse(c => {
+  if (!S.ui.ghost || S.ui.ghost.userData.type !== type) {
+    if (S.ui.ghost) {
+      S.scene.remove(S.ui.ghost);
+      disposeMesh(S.ui.ghost);
+    }
+    const mesh = createUnitMesh(type, team);
+    mesh.traverse(c => { if (c.isMesh) { c.material = c.material.clone(); c.material.transparent = true; c.material.opacity = 0.5; } });
+    mesh.userData.type = type;
+    S.scene.add(mesh);
+    S.ui.ghost = mesh;
+  }
+
+  S.ui.ghost.position.set(S.mouse.wx, 0, S.mouse.wz);
+  S.ui.ghost.traverse(c => {
     if (c.isMesh && c.material) {
       c.material.color.setHex(valid ? 0x44cc44 : 0xcc4444);
     }
   });
-  S.scene.add(mesh);
-  S.ui.ghost = mesh;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1602,7 +1658,8 @@ function updateSpawnPings() {
     if (now >= expire) { el.remove(); return; }
     const sx = parseFloat(el.dataset.sx);
     const sz = parseFloat(el.dataset.sz);
-    const vec = new THREE.Vector3(sx, 0.5, sz);
+    _vec.set(sx, 0.5, sz);
+    const vec = _vec;
     vec.project(S.cam);
     const rect = S.rdr.domElement.getBoundingClientRect();
     const x = (vec.x/2+0.5)*rect.width + rect.left;
